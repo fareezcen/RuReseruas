@@ -1291,7 +1291,12 @@ impl Editor {
     fn mcp_set_camera(&mut self, a: &J) -> R<ToolResult> {
         let p: Vec<f32> = a.get("position").and_then(|p| p.as_array()).map(|v| v.iter().filter_map(|x| x.as_f64().map(|f| f as f32)).collect()).unwrap_or_default();
         let [x, y, z] = p[..] else { return Err("position: [x, y, z]".into()) };
-        let cam = &mut self.game.cam;
+        let ai = rustudio_core::rustudio_settings::ai_only_mode() && !self.game.is_playing();
+        let cam = if ai {
+            self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone())
+        } else {
+            &mut self.game.cam
+        };
         cam.pos = glam::Vec3::new(x, y, z);
         if let Some(yaw) = num(a, "yaw") {
             cam.yaw = (yaw as f32).to_radians();
@@ -1303,7 +1308,7 @@ impl Editor {
             cam.fov_deg = (fov as f32).clamp(1.0, 179.0);
         }
         cam.focus = cam.pos + cam.forward() * 50.0;
-        Ok(ToolResult::text("Camera moved"))
+        Ok(ToolResult::text(if ai { "Independent AI edit camera moved" } else { "Camera moved" }))
     }
 
     /// Places the editor camera where it sees the target (`frame_shot`): the
@@ -1340,7 +1345,10 @@ impl Editor {
         let half = (hi - lo) * 0.5;
         let radius = half.length().max(1.0);
         let dist = (radius * 2.4 + 10.0).clamp(14.0, 900.0);
-        let fov = self.game.cam.fov_deg.to_radians();
+        let camera = if rustudio_core::rustudio_settings::ai_only_mode() && !self.game.is_playing() {
+            self.mcp.ai_camera.as_ref().unwrap_or(&self.game.cam)
+        } else { &self.game.cam };
+        let fov = camera.fov_deg.to_radians();
         let dist = dist.max(radius / (fov * 0.5).tan() * 1.15);
         let samples = [
             centre,
@@ -1389,7 +1397,7 @@ impl Editor {
             }
             false
         };
-        let cur = self.game.cam.forward();
+        let cur = camera.forward();
         let bearing0 = num(a, "bearing").map(|b| (b as f32).to_radians()).unwrap_or_else(|| (-cur.x).atan2(-cur.z));
         let mut best: Option<(usize, Vec3)> = None;
         'search: for elev in [32.0f32, 52.0, 16.0, 72.0] {
@@ -1420,7 +1428,12 @@ impl Editor {
     /// Puts the editor camera at `eye` looking at `at`.
     fn aim_camera(&mut self, eye: glam::Vec3, at: glam::Vec3) {
         let look = (at - eye).normalize_or(glam::Vec3::NEG_Z);
-        let cam = &mut self.game.cam;
+        let ai = rustudio_core::rustudio_settings::ai_only_mode() && !self.game.is_playing();
+        let cam = if ai {
+            self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone())
+        } else {
+            &mut self.game.cam
+        };
         cam.pos = eye;
         cam.yaw = (-look.x).atan2(-look.z);
         cam.pitch = look.y.clamp(-1.0, 1.0).asin();

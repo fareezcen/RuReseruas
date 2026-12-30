@@ -99,6 +99,7 @@ TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
 API_LEVEL=28
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+VERSION="${ANDROID_VERSION_NAME:-$VERSION}"
 CORE_VERSION="${VERSION%%[-+]*}"
 IFS='.' read -r V_MAJ V_MIN V_PAT <<< "${CORE_VERSION:-0.8.0}"
 BUILD_NUM_FILE="$ROOT/tools/android/.build-number"

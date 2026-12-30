@@ -920,7 +920,9 @@ impl ApplicationHandler<UserEvent> for NativeLoop<'_> {
             if let Some(app) = self.app_handle.borrow().as_ref().and_then(Weak::upgrade) {
                 if let Ok(mut app) = app.try_borrow_mut() {
                     let now = Instant::now();
-                    if let Some(deadline) = app.tick_between_frames(now, true) {
+                    let work = app.tick_between_frames(now, true);
+                    let idle = app.ai_idle_deadline(now);
+                    if let Some(deadline) = [work, idle].into_iter().flatten().min() {
                         let min_floor = if app.ed.mcp.has_urgent_work() {
                             Duration::from_millis(25)
                         } else {

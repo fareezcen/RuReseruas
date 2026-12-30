@@ -713,6 +713,26 @@ impl Editor {
         }
     }
 
+    #[cfg(target_os = "android")]
+    pub(crate) fn ai_idle_checkpoint(&mut self) -> bool {
+        if self.game.play.is_some() || self.place_loading() || self.live_session_open() {
+            return false;
+        }
+        if !self.game.doc.dirty() {
+            return true;
+        }
+        self.autosave_on_suspend();
+        if self.autosave.tracked_doc_id == Some(self.game.doc.id)
+            && self.autosave.last_autosaved_rev == Some(self.game.doc.revision)
+        {
+            // Recover on next startup rather than associate with a dead PID.
+            self.autosave_on_mobile_exit();
+            true
+        } else {
+            false
+        }
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn build_autosave_job_inputs(
         &self,

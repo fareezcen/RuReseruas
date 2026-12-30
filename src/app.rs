@@ -6540,6 +6540,26 @@ impl RustudioApp {
         [plugins, sim, mcp].into_iter().flatten().min()
     }
 
+    #[cfg(target_os = "android")]
+    pub(crate) fn ai_idle_deadline(&mut self, now: Instant) -> Option<Instant> {
+        if !self.ed.app_suspended || !rustudio_core::rustudio_settings::ai_only_mode() {
+            return None;
+        }
+        let since = self.ed.app_suspended_at?;
+        if self.ed.mcp.has_work() || self.ed.mcp.has_urgent_work() {
+            self.ed.mcp.last_ai_contact = now;
+        }
+        let deadline = since.max(self.ed.mcp.last_ai_contact) + Duration::from_secs(3600);
+        if now < deadline {
+            return Some(deadline);
+        }
+        if self.ed.ai_idle_checkpoint() {
+            rustudio_core::android_ffi::finish_activity();
+        }
+        // If the checkpoint failed or a play/live session remains, do not risk unsaved data.
+        Some(now + Duration::from_secs(60))
+    }
+
     fn tick_mcp_between_frames(&mut self, now: Instant) -> Option<Instant> {
         if self.ed.place_loading() || !self.ed.mcp.is_background_active() {
             return None;
@@ -6558,6 +6578,10 @@ impl RustudioApp {
         if !self.ed.app_suspended || urgent || now >= self.last_mcp_bg_tick + interval {
             self.last_mcp_bg_tick = now;
             self.ed.mcp_tick(&ctx);
+            #[cfg(target_os = "android")]
+            if self.ed.app_suspended && rustudio_core::rustudio_settings::ai_only_mode() {
+                self.ed.autosave_tick(&ctx);
+            }
         }
         let has_work = self.ed.mcp.has_urgent_work() || self.ed.mcp.has_work();
         if !self.ed.app_suspended {
@@ -6993,14 +7017,22 @@ impl RustudioApp {
         #[cfg(target_arch = "wasm32")]
         let device_tick = false;
         if !device_tick && ed.game.play.is_some() && !rustudio_core::profiler::pixel_inspect::freeze_frame() {
-            ed.game.pre_capture_focused_client_input(&ctx);
+            let lazy = rustudio_core::rustudio_settings::mobile_ui()
+                && rustudio_core::rustudio_settings::ai_only_mode() && !ed.mcp.needs_visual_frame();
+            if !lazy {
+                ed.game.pre_capture_focused_client_input(&ctx);
+            }
             let step = ed.game.play_step(dt);
             if ed.game.fixed_dt.is_some() && ed.harness.run.play_started.is_some() {
                 ed.harness.run.advance_play_game_time(step, ed.game.fixed_dt);
             }
             let _p = rustudio_core::bench::scope("play_tick");
             crate::present_trace::mark("sim0");
-            ed.play_tick(&ctx, step);
+            if lazy {
+                ed.play_tick_hidden(step);
+            } else {
+                ed.play_tick(&ctx, step);
+            }
             crate::present_trace::mark("sim1");
         }
         self.watchdog.stage("Play tick", "plugins");
@@ -7206,6 +7238,7 @@ impl RustudioApp {
                 ctx.request_repaint();
             }
             ed.generator_floating_popovers_ui(&ctx);
+        #[cfg(not(target_os = "android"))]
         crate::christmas::paint_overlay(&ctx);
             finish_mobile_ime_and_clipboard(&ctx);
             #[cfg(target_arch = "wasm32")]
@@ -8196,6 +8229,7 @@ impl RustudioApp {
             });
         }
         ed.generator_floating_popovers_ui(&ctx);
+        #[cfg(not(target_os = "android"))]
         crate::christmas::paint_overlay(&ctx);
         ed.harness_tick(&ctx, &self.watchdog);
         #[cfg(unix)]

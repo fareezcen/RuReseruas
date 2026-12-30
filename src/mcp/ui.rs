@@ -758,6 +758,22 @@ impl Editor {
         section_divider(ui);
         ui.add_space(12.0);
 
+        #[cfg(target_os = "android")]
+        {
+            section_heading(ui, "RuReseruas · AI Only");
+            ui.add_space(8.0);
+            let mut enabled = rustudio_core::rustudio_settings::ai_only_mode();
+            setting_row(ui, narrow, "AI Only / Lazy Viewport", |ui| {
+                if toggle_row(ui, &mut enabled, None, touch_sized) {
+                    rustudio_core::rustudio_settings::set_ai_only_mode(enabled);
+                }
+            });
+            ui.label(RichText::new("Render only for visual MCP requests. Play and Run keep simulating. Background editing remains available while the editor session is alive.").size(11.5).color(theme::text_dim()));
+            ui.add_space(12.0);
+            section_divider(ui);
+            ui.add_space(12.0);
+        }
+
         section_heading(ui, "Transport");
         ui.add_space(8.0);
         setting_row(ui, narrow, "Protocol", |ui| {

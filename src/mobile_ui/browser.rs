@@ -194,6 +194,24 @@ pub(super) fn show(ui: &mut Ui) {
     if tab.invalid {
         ui.label("Enter an HTTPS address.");
     }
+    #[cfg(target_os = "android")]
+    if !tab.editing {
+        egui::ScrollArea::horizontal().id_salt("rureseruas-ai-hub").auto_shrink([false, true]).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (name, url) in [
+                    ("ChatGPT", "https://chatgpt.com/"),
+                    ("Claude", "https://claude.ai/"),
+                    ("Gemini", "https://gemini.google.com/"),
+                    ("DeepSeek", "https://chat.deepseek.com/"),
+                ] {
+                    if ui.add(egui::Button::new(name).corner_radius(16.0)).clicked() {
+                        tab.command = url.to_owned();
+                        tab.status_at = None;
+                    }
+                }
+            });
+        });
+    }
     let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
     if ui.is_enabled() && ui.is_visible() && ui.opacity() >= 0.99 && rect.is_positive() {
         tab.host = Some((ui.layer_id(), rect));

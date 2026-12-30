@@ -4372,11 +4372,34 @@ impl Editor {
             self.mobile_ui.anims.drawer,
         );
 
+        let ai_only = rustudio_core::rustudio_settings::ai_only_mode()
+            && !self.mobile_ui.customize_mode;
+        let ai_visual = self.mcp.needs_visual_frame();
         // 1. Full-bleed 3D viewport!
         egui::CentralPanel::default()
             .frame(Frame::new().fill(theme::bg()))
             .show(ui, |ui| {
-                if browser_occludes_viewport || scripts_occludes_viewport {
+                if ai_only && !ai_visual {
+                    self.game.viewport_rect = ui.available_rect_before_wrap();
+                    ui.vertical_centered(|ui| {
+                        ui.add_space((ui.available_height() * 0.26).max(12.0));
+                        egui::Frame::new()
+                            .fill(egui::Color32::from_rgba_unmultiplied(20, 20, 20, 204))
+                            .corner_radius(egui::CornerRadius::same(24))
+                            .inner_margin(egui::Margin::same(14))
+                            .show(ui, |ui| {
+                                ui.label(egui::RichText::new("RuReseruas · AI Only").size(22.0).strong().color(egui::Color32::WHITE));
+                                ui.label(egui::RichText::new("Viewport sleeping · MCP stays available").color(egui::Color32::LIGHT_GRAY));
+                                ui.label(egui::RichText::new(format!("{} active MCP client(s)", self.mcp.clients().len())).color(egui::Color32::LIGHT_GRAY));
+                                if ui.add(egui::Button::new("Resume 3D preview").corner_radius(20.0)).clicked() {
+                                    rustudio_core::rustudio_settings::set_ai_only_mode(false);
+                                    ui.ctx().request_repaint();
+                                }
+                            });
+                    });
+                    return;
+                }
+                if (browser_occludes_viewport || scripts_occludes_viewport) && !ai_visual {
                     // Fullscreen/IME-expanded opaque Browser or Script Editor
                     // covers the entire visible viewport; skip 3D scene
                     // rendering behind it to avoid GPU/RAM contention and
@@ -4407,7 +4430,14 @@ impl Editor {
                         return;
                     }
                 }
-                self.viewport_ui(ui);
+                if ai_only && ai_visual && !playing {
+                    let ai_cam = self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone()).clone();
+                    let user_cam = std::mem::replace(&mut self.game.cam, ai_cam);
+                    self.viewport_ui(ui);
+                    self.mcp.ai_camera = Some(std::mem::replace(&mut self.game.cam, user_cam));
+                } else {
+                    self.viewport_ui(ui);
+                }
             });
         self.hud.status_drawn = true;
 
@@ -10794,6 +10824,13 @@ impl Editor {
                                     };
                                 self.mobile_dock_button(ui, drawer, show_dock_label);
                                 if drawer == MobileDrawer::Browser {
+                                    #[cfg(target_os = "android")]
+                                    {
+                                        let enabled = rustudio_core::rustudio_settings::ai_only_mode();
+                                        if ui.selectable_label(enabled, "AI Only").on_hover_text("Sleep 3D viewport while using the AI web hub").clicked() {
+                                            rustudio_core::rustudio_settings::set_ai_only_mode(!enabled);
+                                        }
+                                    }
                                     let full = &mut self.mobile_ui.browser_fullscreen;
                                     let (icon, tip) = if *full { ("minimize", "Restore size") } else { ("maximize", "Fullscreen") };
                                     if icon_pill(ui, icon, 28.0, *full, theme::text(), tip).clicked() {

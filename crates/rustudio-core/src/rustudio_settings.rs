@@ -1930,6 +1930,16 @@ pub fn inactive(o: &Opt) -> Option<&'static str> {
 /// The default of an on/off option (Use live DataStores, project paths
 /// outside the repository, built-in plugins, invert camera Y, virtual mouse,
 /// natural scrolling, and debug logging start off; Roblox's CoreScripts start on).
+/// RuReseruas: opt-in mobile preview suspension. The document and MCP remain alive.
+pub fn ai_only_mode() -> bool {
+    cfg!(target_os = "android") && saved("rureseruas_ai_only").and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+pub fn set_ai_only_mode(enabled: bool) {
+    set("rureseruas_ai_only", enabled.then_some(Value::Bool(true)));
+    flush();
+}
+
 pub fn bool_default(key: &str) -> bool {
     if key == "live_data" {
         return cfg!(target_arch = "wasm32");

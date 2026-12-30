@@ -356,6 +356,8 @@ pub struct Mcp {
     pub tab: ui::Tab,
     pub output: OutputMirror,
     pub(crate) views: exec::DrawnViews,
+    pub(crate) ai_camera: Option<rustudio_render::camera::Camera>,
+    pub(crate) last_ai_contact: Instant,
     next_id: u64,
     /// The person allowed every call until the window closes.
     pub allow_all: bool,
@@ -396,6 +398,8 @@ impl Default for Mcp {
             tab: ui::Tab::Settings,
             output: OutputMirror::default(),
             views: Default::default(),
+            ai_camera: None,
+            last_ai_contact: Instant::now(),
             next_id: 1,
             allow_all: false,
             started: false,
@@ -528,6 +532,15 @@ impl Mcp {
 
     /// True when MCP has incoming jobs or in-flight ops that should be ticked
     /// immediately rather than waiting for the idle background poll cadence.
+    pub(crate) fn needs_visual_frame(&self) -> bool {
+        self.pending.iter().any(|p| match &p.op {
+            Op::Shot { .. } | Op::Record(_) | Op::PixelInspect { .. } | Op::Input { .. } => true,
+            #[cfg(not(target_arch = "wasm32"))]
+            Op::ShotPath { .. } => true,
+            _ => false,
+        })
+    }
+
     pub fn has_urgent_work(&self) -> bool {
         if !self.pending.is_empty() {
             return true;
@@ -737,6 +750,7 @@ impl Mcp {
     }
 
     fn log_start(&mut self, job: &Job) -> u64 {
+        self.last_ai_contact = Instant::now();
         let id = self.next_id;
         self.next_id += 1;
         let mut args = job.args.to_string();
@@ -803,6 +817,9 @@ impl crate::app::Editor {
         }
         self.mcp.output.sync(&self.game.log, self.game.log_drained);
         let rev = (self.game.doc.id, self.game.doc.revision);
+        if self.mcp.doc_rev.0 != rev.0 {
+            self.mcp.ai_camera = None;
+        }
         if (self.mcp.doc_rev.0, self.mcp.doc_rev.1) != rev {
             self.mcp.doc_rev = (rev.0, rev.1, Instant::now());
         }
@@ -845,6 +862,9 @@ impl crate::app::Editor {
         }
         if !any_transport {
             return;
+        }
+        if let Some(seen) = self.mcp.clients().iter().map(|c| c.last_seen).max() {
+            self.mcp.last_ai_contact = self.mcp.last_ai_contact.max(seen);
         }
         let mut jobs: Vec<Job> = Vec::new();
         #[cfg(not(target_arch = "wasm32"))]
