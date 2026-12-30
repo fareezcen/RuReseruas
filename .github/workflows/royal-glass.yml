@@ -1,0 +1,168 @@
+name: RuReseruas Royal Glass Awakening
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/royal-glass.yml']
+permissions:
+  contents: read
+concurrency:
+  group: rureseruas-royal-glass
+  cancel-in-progress: false
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.apply.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Apply Royal Glass source
+        id: apply
+        run: |
+          set -euo pipefail
+          if git apply --reverse --check bootstrap/royal-glass.patch 2>/dev/null; then
+            echo "Royal Glass already applied."
+          else
+            git apply --check bootstrap/royal-glass.patch
+            git apply bootstrap/royal-glass.patch
+            git add -A
+            git diff --cached --check
+            bash -n tools/android/build-apk.sh
+            git config user.name "RuReseruas CI"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Royal Glass v0.3: monochrome capsules, SVG icons, responsive ASCII Tide and Potato toggle"
+            git push origin HEAD:main
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  android:
+    needs: source
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@1.101.0
+        with:
+          targets: armv7-linux-androideabi,aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: rureseruas-royal-arm-both
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK and NDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Build signed ARM32, ARM64 and Universal APKs
+        env:
+          ANDROID_VERSION_NAME: '0.3.0'
+          ANDROID_VERSION_CODE: '1105018'
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          else
+            unset ANDROID_KEYSTORE_PASS ANDROID_KEY_ALIAS ANDROID_KEY_PASS
+          fi
+          trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
+          # Same runner and keystore for all variants. Universal reuses compiled native libraries.
+          tools/android/build-apk.sh --arm32
+          tools/android/build-apk.sh --arm64
+          tools/android/build-apk.sh --universal
+      - name: Verify all APKs, signatures, version and ELF architecture
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          for abi in armeabi-v7a arm64-v8a universal; do
+            apk="target/android/rustudio-0.3.0-$abi.apk"
+            test -s "$apk"
+            "$sdk/build-tools/35.0.0/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/cert-$abi.txt"
+            "$sdk/build-tools/35.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+            grep -F "package: name='id.rureseruas.studio'" "$RUNNER_TEMP/badging.txt"
+            grep -F "versionName='0.3.0'" "$RUNNER_TEMP/badging.txt"
+            grep -F "versionCode='1105018'" "$RUNNER_TEMP/badging.txt"
+            cp "$apk" "dist/RuReseruas-v0.3.0-$abi.apk"
+          done
+          for abi in arm64-v8a universal; do
+            diff <(grep 'certificate SHA-256 digest' "$RUNNER_TEMP/cert-armeabi-v7a.txt") <(grep 'certificate SHA-256 digest' "$RUNNER_TEMP/cert-$abi.txt")
+          done
+          python3 - <<'PY'
+          import zipfile, struct, hashlib
+          libraries = {}
+          for variant, expected in [('armeabi-v7a', {'armeabi-v7a'}), ('arm64-v8a', {'arm64-v8a'}), ('universal', {'armeabi-v7a','arm64-v8a'})]:
+              with zipfile.ZipFile('dist/RuReseruas-v0.3.0-'+variant+'.apk') as z:
+                  assert z.testzip() is None
+                  names = z.namelist()
+                  assert 'classes.dex' in names and 'assets/resources/api-dump.json' in names
+                  actual = {name.split('/')[1] for name in names if name.startswith('lib/') and name.endswith('.so')}
+                  assert actual == expected, (variant, actual, expected)
+                  for abi in expected:
+                      data = z.read(f'lib/{abi}/librustudio_android.so')
+                      assert data[:4] == b'\x7fELF'
+                      assert data[4] == (1 if abi == 'armeabi-v7a' else 2)
+                      assert struct.unpack_from('<H', data, 18)[0] == (40 if abi == 'armeabi-v7a' else 183)
+                      digest = hashlib.sha256(data).hexdigest()
+                      if abi in libraries:
+                          assert libraries[abi] == digest, (abi, variant)
+                      libraries[abi] = digest
+          PY
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RuReseruas-v0.3.0-all-ARM
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: [source, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_SHA: ${{ needs.source.outputs.sha }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RuReseruas-v0.3.0-all-ARM
+          path: release
+      - name: Publish all three verified APKs
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check SHA256SUMS.txt)
+          if gh release view v0.3.0-royal-glass >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 0
+          fi
+          cat > notes.md <<'NOTES'
+          # Royal Glass Awakening
+
+          **HP KENTANG JUGA BISA GORENG GORENG BIKIN GAME ROBLOX**
+
+          - Android monochrome glass surfaces, capsule controls, and reversible bottom-to-top white outline pulse.
+          - Lightweight SVG path icons for main controls; existing icons remain available for less common tools.
+          - ASCII Tidal loading: diagonal flow, stable characters forming Reseruas, dissolution and center-out viewport reveal. Real project/Play startup readiness drives the transition, so fast loads can skip formation. Relative layout supports portrait and landscape. No full-screen blur, video or additional render target.
+          - Potato Mode toggle in MCP General disables decorative pulse and Tide.
+          - Retains AI Only, MCP, separate visible AI edit camera and original Web drawer.
+          - ARM32, ARM64, Universal (both ARM architectures). All three verified for package, version, architecture and signing; physical device runtime and FPS testing still required.
+          - Existing free/default font retained; background music and invisible GPU screenshot support are not part of this release.
+          - The signing certificate is consistent among these three APKs. Without the same configured signing secrets as older releases, Android may require a fresh installation; back up projects first.
+
+          Based on rustudio v0.11.5 (GPL-3.0-only), https://github.com/rustudio-org/rustudio.
+          NOTES
+          gh release create v0.3.0-royal-glass --repo "$GH_REPO" --target "$BUILD_SHA" \
+            --title "RuReseruas v0.3.0 — Royal Glass Awakening" --prerelease --latest=false \
+            --notes-file notes.md release/*.apk release/SHA256SUMS.txt
