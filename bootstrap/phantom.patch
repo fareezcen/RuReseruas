@@ -1,0 +1,752 @@
+diff --git a/crates/rustudio-core/src/android_ffi.rs b/crates/rustudio-core/src/android_ffi.rs
+index 16cb581..83c850b 100644
+--- a/crates/rustudio-core/src/android_ffi.rs
++++ b/crates/rustudio-core/src/android_ffi.rs
+@@ -670,6 +670,14 @@ pub fn low_memory() -> bool {
+     call_bool("isLowMemory")
+ }
+ 
++/// Phantom dashboard and opt-in local soundtrack. UI callbacks run in Java's main thread.
++pub fn phantom_keep_alive() -> bool { call_bool("isKeepAliveRunning") }
++pub fn phantom_music_pick() { call_void("pickPhantomMusic"); }
++pub fn phantom_music_toggle() { call_void("togglePhantomMusic"); }
++pub fn phantom_music_stop() { call_void("stopPhantomMusic"); }
++pub fn phantom_music_volume(volume: i32) { call_void_int("setPhantomMusicVolume", volume.clamp(0,100)); }
++pub fn phantom_music_status() -> String { call_string("getPhantomMusicStatus").unwrap_or_else(|| "No soundtrack".into()) }
++
+ pub fn memory_stats_mb() -> Option<(u64, u64)> {
+     let used = crate::platform::resident_bytes()? / (1024 * 1024);
+     let avail_mb = call_int("getAvailableMemoryMb").max(0) as u64;
+diff --git a/crates/rustudio-core/src/mech.rs b/crates/rustudio-core/src/mech.rs
+index 7dc8ef0..a2ad010 100644
+--- a/crates/rustudio-core/src/mech.rs
++++ b/crates/rustudio-core/src/mech.rs
+@@ -1891,3 +1891,9 @@ pub const MICROPHONE_LEASE_S: f64 = 1.0;
+ pub const MICROPHONE_RETRY_S: f64 = 1.0;
+ /// How often the open microphone is compared with the system's default one.
+ pub const MICROPHONE_DEFAULT_CHECK_S: f64 = 2.0;
++
++/// RuReseruas mobile tuning: estimated, not a measured frame rate guarantee.
++pub const PHANTOM_POTATO_FPS: f32 = 30.0;
++pub const PHANTOM_IDLE_MCP_MS: u64 = 750;
++pub const PHANTOM_BUSY_MCP_MS: u64 = 25;
++pub const PHANTOM_ACTIVITY_GRACE_S: f64 = 2.0;
+diff --git a/crates/rustudio-core/src/rustudio_settings.rs b/crates/rustudio-core/src/rustudio_settings.rs
+index f3b9fed..ed09964 100644
+--- a/crates/rustudio-core/src/rustudio_settings.rs
++++ b/crates/rustudio-core/src/rustudio_settings.rs
+@@ -1950,6 +1950,52 @@ pub fn set_royal_potato_mode(enabled: bool) {
+     flush();
+ }
+ 
++/// User-facing Android power profile. Existing AI Only settings migrate naturally.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum PhantomProfile { Potato, Balanced, Overdrive, Phantom }
++impl PhantomProfile {
++    pub const ALL: [Self; 4] = [Self::Potato, Self::Balanced, Self::Overdrive, Self::Phantom];
++    pub fn label(self) -> &'static str {
++        match self { Self::Potato => "Potato", Self::Balanced => "Balanced", Self::Overdrive => "Overdrive", Self::Phantom => "Phantom" }
++    }
++    /// Estimated FPS ceilings; never raise a lower user or thermal cap.
++    pub fn fps_cap(self, busy: bool, low_ram: bool) -> Option<f32> {
++        match (self, busy, low_ram) {
++            (Self::Potato, true, _) => Some(crate::mech::PHANTOM_POTATO_FPS),
++            (Self::Potato, false, _) => Some(15.),
++            (Self::Balanced, true, true) => Some(45.),
++            (Self::Balanced, true, false) => Some(60.),
++            (Self::Balanced, false, _) => Some(30.),
++            (Self::Overdrive, true, _) => None,
++            (Self::Overdrive, false, _) => Some(45.),
++            (Self::Phantom, true, _) => Some(30.),
++            (Self::Phantom, false, _) => Some(15.),
++        }
++    }
++}
++pub fn phantom_profile() -> PhantomProfile {
++    if !cfg!(target_os = "android") { return PhantomProfile::Balanced; }
++    if ai_only_mode() { return PhantomProfile::Phantom; }
++    match saved("rureseruas_profile").as_ref().and_then(Value::as_str) {
++        Some("Potato") => PhantomProfile::Potato,
++        Some("Overdrive") => PhantomProfile::Overdrive,
++        _ => PhantomProfile::Balanced,
++    }
++}
++pub fn set_phantom_profile(profile: PhantomProfile) {
++    set("rureseruas_profile", Some(Value::String(profile.label().into())));
++    set("rureseruas_ai_only", (profile == PhantomProfile::Phantom).then_some(Value::Bool(true)));
++    flush();
++}
++static PHANTOM_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
++pub fn set_phantom_busy(busy: bool) {
++    PHANTOM_BUSY.store(busy, std::sync::atomic::Ordering::Relaxed);
++}
++pub fn phantom_frame_cap(low_ram: bool) -> Option<f32> {
++    if !cfg!(target_os = "android") { return None; }
++    phantom_profile().fps_cap(PHANTOM_BUSY.load(std::sync::atomic::Ordering::Relaxed), low_ram)
++}
++
+ pub fn bool_default(key: &str) -> bool {
+     if key == "live_data" {
+         return cfg!(target_arch = "wasm32");
+diff --git a/crates/rustudio-player/src/game_view.rs b/crates/rustudio-player/src/game_view.rs
+index d421c95..09bf19b 100644
+--- a/crates/rustudio-player/src/game_view.rs
++++ b/crates/rustudio-player/src/game_view.rs
+@@ -4284,6 +4284,15 @@ impl Game {
+         let rustudio_auto = rs::performance_value("quality") == "automatic";
+         let auto_level = self.automatic_quality.profile().level();
+         let platform_cap = rustudio_render::quality::max_auto_level();
++        #[cfg(target_os = "android")]
++        if rs::phantom_profile() == rs::PhantomProfile::Potato {
++            let level = platform_cap.min(4).min(rustudio_core::thermal::quality_cap());
++            return rustudio_render::quality::QualitySelection {
++                profile: Some(rustudio_render::quality::Profile::at(level)),
++                observe_auto: false, auto_cap: level,
++            };
++        }
++
+         if self.is_playing() {
+             rustudio_render::quality::resolve_play_quality(
+                 rustudio_engine::gui::share().saved_quality,
+diff --git a/src/app.rs b/src/app.rs
+index 117f526..d78d72b 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -6534,6 +6534,10 @@ impl RustudioApp {
+     /// the playtest, Team Create, and MCP server, which stay responsive behind
+     /// other windows/apps.
+     pub fn tick_between_frames(&mut self, now: Instant, hidden: bool) -> Option<Instant> {
++        #[cfg(target_os = "android")]
++        if hidden && self.ed.app_suspended && rustudio_core::rustudio_settings::ai_only_mode() {
++            self.phantom_background_maintenance(now);
++        }
+         let plugins = self.tick_plugins_between_frames(now);
+         let sim = if hidden { self.hidden_tick(now) } else { None };
+         let mcp = if hidden { self.tick_mcp_between_frames(now) } else { None };
+@@ -6560,6 +6564,30 @@ impl RustudioApp {
+         Some(now + Duration::from_secs(60))
+     }
+ 
++    #[cfg(target_os = "android")]
++    fn phantom_background_maintenance(&mut self, now: Instant) {
++        static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
++        let due = LAST.lock().ok().is_some_and(|mut last| {
++            let due = last.is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_secs(30));
++            if due { *last = Some(now); }
++            due
++        });
++        if !due { return; }
++        rustudio_core::thermal::tick();
++        let pressure = rustudio_core::thermal::take_memory_trim_request();
++        if (pressure || rustudio_core::platform::low_memory())
++            && !self.ed.mcp.has_urgent_work() && !self.ed.game.is_playing()
++        {
++            // Only discard recomputable CPU caches: never clear the place, undo
++            // stack, live session, active GPU textures, or user's files.
++            self.ed.game.assets.trim_memory();
++            rustudio_core::assets::clear_mesh_triangles_cache();
++            rustudio_engine::gui::clear_measured_cache();
++            rustudio_engine::bytecode_cache::clear_memory();
++            rustudio_core::heap::trim_async();
++        }
++    }
++
+     fn tick_mcp_between_frames(&mut self, now: Instant) -> Option<Instant> {
+         if self.ed.place_loading() || !self.ed.mcp.is_background_active() {
+             return None;
+@@ -6568,14 +6596,16 @@ impl RustudioApp {
+         let urgent = self.ed.mcp.has_urgent_work() || self.ed.mcp.has_work();
+         let interval = if urgent {
+             if self.ed.app_suspended {
+-                std::time::Duration::from_millis(25)
++                std::time::Duration::from_millis(rustudio_core::mech::PHANTOM_BUSY_MCP_MS)
+             } else {
+                 HIDDEN_MCP_INTERVAL
+             }
+         } else {
+-            std::time::Duration::from_millis(200)
++            std::time::Duration::from_millis(if rustudio_core::rustudio_settings::ai_only_mode() {
++                rustudio_core::mech::PHANTOM_IDLE_MCP_MS
++            } else { 200 })
+         };
+-        if !self.ed.app_suspended || urgent || now >= self.last_mcp_bg_tick + interval {
++        if !self.ed.app_suspended || now >= self.last_mcp_bg_tick + interval {
+             self.last_mcp_bg_tick = now;
+             self.ed.mcp_tick(&ctx);
+             #[cfg(target_os = "android")]
+@@ -6588,9 +6618,11 @@ impl RustudioApp {
+             return has_work.then(|| now + HIDDEN_MCP_INTERVAL);
+         }
+         let next_interval = if has_work {
+-            std::time::Duration::from_millis(25)
++            std::time::Duration::from_millis(rustudio_core::mech::PHANTOM_BUSY_MCP_MS)
+         } else {
+-            std::time::Duration::from_millis(200)
++            std::time::Duration::from_millis(if rustudio_core::rustudio_settings::ai_only_mode() {
++                rustudio_core::mech::PHANTOM_IDLE_MCP_MS
++            } else { 200 })
+         };
+         Some(self.last_mcp_bg_tick + next_interval)
+     }
+@@ -6608,7 +6640,7 @@ impl RustudioApp {
+         {
+             return None;
+         }
+-        if ed.game.play.is_some() {
++        if ed.game.play.is_some() || (rustudio_core::rustudio_settings::ai_only_mode() && ed.game.is_play_starting()) {
+             Some(HIDDEN_PLAY_INTERVAL)
+         } else {
+             #[cfg(not(target_arch = "wasm32"))]
+@@ -6645,6 +6677,8 @@ impl RustudioApp {
+             let dt = wall.saturating_duration_since(ed.last_frame).as_secs_f32();
+             ed.last_frame = wall;
+             ed.game.poll_assets();
++            #[cfg(target_os = "android")]
++            if ed.game.is_play_starting() { ed.poll_play_start(); }
+             ed.poll_pending_decal_replaces();
+             ed.flush_output_changes();
+             #[cfg(not(target_arch = "wasm32"))]
+@@ -8245,7 +8279,20 @@ impl RustudioApp {
+         #[cfg(target_os = "android")]
+         {
+             rustudio_core::thermal::tick();
++            let (now, input) = ctx.input(|i| (i.time, !i.events.is_empty() || i.pointer.any_down()));
++            let k = egui::Id::new("phantom-last-interaction");
++            let last = ctx.data_mut(|d| {
++                let previous = d.get_temp::<f64>(k);
++                if input || previous.is_none() { d.insert_temp(k, now); now }
++                else { previous.unwrap_or(now) }
++            });
++            let busy = ed.game.is_playing() || ed.game.is_play_starting() || ed.mcp.needs_visual_frame()
++                || now - last < rustudio_core::mech::PHANTOM_ACTIVITY_GRACE_S;
++            rustudio_core::rustudio_settings::set_phantom_busy(busy);
+             let mut target_fps = rustudio_core::android_ffi::display_refresh_hz();
++            if let Some(cap) = rustudio_core::rustudio_settings::phantom_frame_cap(rustudio_render::gpu_caps::android_is_low_ram()) {
++                target_fps = target_fps.min(cap);
++            }
+             if let rustudio_core::rustudio_settings::FpsLimit::Cap(cap) =
+                 rustudio_core::rustudio_settings::fps_limit_mode()
+             {
+diff --git a/src/autosave.rs b/src/autosave.rs
+index 7b4dbff..583f79f 100644
+--- a/src/autosave.rs
++++ b/src/autosave.rs
+@@ -715,7 +715,7 @@ impl Editor {
+ 
+     #[cfg(target_os = "android")]
+     pub(crate) fn ai_idle_checkpoint(&mut self) -> bool {
+-        if self.game.play.is_some() || self.place_loading() || self.live_session_open() {
++        if self.game.play.is_some() || self.game.is_play_starting() || self.place_loading() || self.live_session_open() {
+             return false;
+         }
+         if !self.game.doc.dirty() {
+diff --git a/src/lib.rs b/src/lib.rs
+index c8e87b0..9293f20 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -26,6 +26,7 @@ pub mod anim_editor;
+ pub mod bee_animate;
+ pub mod mobile_ui;
+ mod royal_glass;
++mod phantom;
+ pub mod virtual_keyboard;
+ pub mod virtual_mouse;
+ pub mod setup_screen;
+diff --git a/src/mcp/exec.rs b/src/mcp/exec.rs
+index 6f1556a..ab1ccb1 100644
+--- a/src/mcp/exec.rs
++++ b/src/mcp/exec.rs
+@@ -96,6 +96,12 @@ impl DrawnViews {
+ 
+ impl Editor {
+     pub(crate) fn mcp_call(&mut self, ctx: &egui::Context, tool: &str, a: &J) -> Step {
++        #[cfg(target_os = "android")]
++        if self.app_suspended && rustudio_core::rustudio_settings::ai_only_mode()
++            && matches!(tool, "screenshot" | "frame_shot" | "shot_path" | "record_view" | "inspect_pixel" | "send_input")
++        {
++            return ToolResult::error("Phantom: Android surface is suspended. Editing and independent camera commands remain available, but bring RuReseruas into view for fresh screenshots or UI input.").into();
++        }
+         let r: R<Step> = match tool {
+             "bee_inspect" | "bee_open" | "bee_edit" | "bee_sample" | "bee_seek" | "bee_clip" =>
+                 self.mcp_writable().and_then(|_| self.mcp_bee(tool, a)).map(|j| ToolResult::text(j.to_string()).into()),
+diff --git a/src/mcp/mod.rs b/src/mcp/mod.rs
+index dc769b7..f529a06 100644
+--- a/src/mcp/mod.rs
++++ b/src/mcp/mod.rs
+@@ -723,11 +723,15 @@ impl Mcp {
+         // Calls still queued or running get an answer.
+         let pending = std::mem::take(&mut self.pending);
+         for p in pending {
+-            self.deliver_reply(p.reply, ToolResult::error("rustudio's MCP server was turned off"));
++            let result = ToolResult::error("rustudio's MCP server was turned off");
++            self.log_end(p.act, &result);
++            self.deliver_reply(p.reply, result);
+         }
+         let confirm = std::mem::take(&mut self.confirm);
+-        for (job, _, _) in confirm {
+-            self.deliver_reply(job.reply, ToolResult::error("rustudio's MCP server was turned off"));
++        for (job, act, _) in confirm {
++            let result = ToolResult::error("rustudio's MCP server was turned off");
++            self.log_end(act, &result);
++            self.deliver_reply(job.reply, result);
+         }
+         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+         {
+@@ -743,6 +747,15 @@ impl Mcp {
+         }
+     }
+ 
++    /// Explicit user emergency disconnect: do not silently re-enable MCP.
++    pub fn phantom_stop(&mut self) {
++        self.settings.enabled = false;
++        self.env_port = None;
++        self.allow_all = false;
++        self.stop_server();
++        self.save_settings();
++    }
++
+     /// Retries listening after an error (the panel's button, a port change).
+     pub fn retry(&mut self) {
+         self.error = None;
+diff --git a/src/mcp/ui.rs b/src/mcp/ui.rs
+index 5ef9004..84500fb 100644
+--- a/src/mcp/ui.rs
++++ b/src/mcp/ui.rs
+@@ -386,7 +386,7 @@ impl Editor {
+             let mut want_close = false;
+             let mut no_scroll_rects: Vec<Rect> = Vec::new();
+             let mut body_top_y: Option<f32> = None;
+-            let mut win = egui::Window::new("MCP Server")
++            let mut win = egui::Window::new(if cfg!(target_os = "android") { "Phantom · MCP" } else { "MCP Server" })
+                 .id(egui::Id::new("mcp_panel"))
+                 .order(egui::Order::Foreground)
+                 .open(&mut open)
+@@ -652,7 +652,9 @@ impl Editor {
+             let selected = self.mcp.tab == tab;
+             let (r, resp) = ui.allocate_exact_size(Vec2::new(tab_w, 42.0), Sense::click());
+             let p = ui.painter();
+-            if selected {
++            if crate::royal_glass::enabled() {
++                crate::royal_glass::capsule(ui, r.shrink2(Vec2::new(3., 4.)), resp.id, selected);
++            } else if selected {
+                 p.rect_filled(r, 0.0, theme::active_tab());
+                 let bar = Rect::from_min_size(Pos2::new(r.min.x, r.max.y - 3.0), Vec2::new(r.width(), 3.0));
+                 p.rect_filled(bar, 0.0, STUDIO_BLUE);
+@@ -744,6 +746,26 @@ impl Editor {
+         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+         let forced = false;
+ 
++        #[cfg(target_os = "android")]
++        {
++            egui::Frame::new().fill(Color32::from_gray(12)).corner_radius(18.)
++                .stroke(Stroke::new(1.,theme::divider())).inner_margin(12.).show(ui, |ui| {
++                    section_heading(ui, "Performance profile");
++                    crate::phantom::profiles(ui);
++                    ui.separator();
++                    crate::phantom::status(self, ui);
++                    if ui.button("Move AI and Web to front of dock").clicked() {
++                        crate::phantom::ai_first_dock(self);
++                    }
++                    if self.mcp.wanted() && ui.add(egui::Button::new(RichText::new("Disconnect AI / cancel pending calls").color(Color32::LIGHT_RED))).clicked() {
++                        self.mcp.phantom_stop();
++                    }
++                });
++            ui.add_space(8.0);
++            crate::phantom::music(ui);
++            ui.add_space(12.0);
++            section_divider(ui);
++        }
+         section_heading(ui, "Server");
+         ui.add_space(8.0);
+         setting_row(ui, narrow, "MCP Server", |ui| {
+diff --git a/src/mobile_ui.rs b/src/mobile_ui.rs
+index 770b239..4183003 100644
+--- a/src/mobile_ui.rs
++++ b/src/mobile_ui.rs
+@@ -4388,22 +4388,7 @@ impl Editor {
+                 if ai_only && !ai_visual {
+                     crate::royal_glass::sleep(ui.ctx());
+                     self.game.viewport_rect = ui.available_rect_before_wrap();
+-                    ui.vertical_centered(|ui| {
+-                        ui.add_space((ui.available_height() * 0.26).max(12.0));
+-                        egui::Frame::new()
+-                            .fill(egui::Color32::from_rgba_unmultiplied(20, 20, 20, 204))
+-                            .corner_radius(egui::CornerRadius::same(24))
+-                            .inner_margin(egui::Margin::same(14))
+-                            .show(ui, |ui| {
+-                                ui.label(egui::RichText::new("RuReseruas · AI Only").size(22.0).strong().color(egui::Color32::WHITE));
+-                                ui.label(egui::RichText::new("Viewport sleeping · MCP stays available").color(egui::Color32::LIGHT_GRAY));
+-                                ui.label(egui::RichText::new(format!("{} active MCP client(s)", self.mcp.clients().len())).color(egui::Color32::LIGHT_GRAY));
+-                                if ui.add(egui::Button::new("Resume 3D preview").corner_radius(20.0)).clicked() {
+-                                    rustudio_core::rustudio_settings::set_ai_only_mode(false);
+-                                    ui.ctx().request_repaint();
+-                                }
+-                            });
+-                    });
++                    crate::phantom::workspace(self, ui);
+                     return;
+                 }
+                 if (browser_occludes_viewport || scripts_occludes_viewport) && !ai_visual {
+diff --git a/src/native_loop.rs b/src/native_loop.rs
+index 200859f..e361c98 100644
+--- a/src/native_loop.rs
++++ b/src/native_loop.rs
+@@ -1106,6 +1106,10 @@ impl NativeLoop<'_> {
+         };
+         let (unlimited, cap_mhz) =
+             apply_thermal_fps_cap(unlimited, cap_mhz, rustudio_core::thermal::fps_cap());
++        #[cfg(target_os = "android")]
++        let (unlimited, cap_mhz) = apply_thermal_fps_cap(unlimited, cap_mhz,
++            rustudio_core::rustudio_settings::phantom_frame_cap(rustudio_render::gpu_caps::android_is_low_ram()));
++
+         let mailbox = eframe::egui_wgpu::winit::root_surface_uses_mailbox();
+         let refresh = if self.wayland {
+             crate::present_pacing::refresh_mhz().unwrap_or_else(|| self.refresh_mhz(event_loop))
+diff --git a/src/phantom.rs b/src/phantom.rs
+new file mode 100644
+index 0000000..fd49b3c
+--- /dev/null
++++ b/src/phantom.rs
+@@ -0,0 +1,149 @@
++//! Compact Android control deck; uses the existing MCP permission model.
++use crate::app::Editor;
++use egui::{Color32, RichText};
++use rustudio_core::rustudio_settings::{self as rs, PhantomProfile};
++
++pub fn profiles(ui: &mut egui::Ui) {
++    let current = rs::phantom_profile();
++    ui.horizontal_wrapped(|ui| {
++        for p in PhantomProfile::ALL {
++            if ui.selectable_label(current == p, p.label()).clicked() {
++                rs::set_phantom_profile(p);
++                ui.ctx().request_repaint();
++            }
++        }
++    });
++    ui.label(RichText::new(match current {
++        PhantomProfile::Potato => "Low graphics · 30 FPS ceiling · no decoration",
++        PhantomProfile::Balanced => "Automatic device quality · adaptive FPS",
++        PhantomProfile::Overdrive => "Interactive FPS follows your performance settings",
++        PhantomProfile::Phantom => "MCP priority · 3D viewport sleeps until needed",
++    }).small().color(Color32::LIGHT_GRAY));
++}
++
++#[cfg(target_os = "android")]
++#[derive(Clone)]
++struct Sample { at: f64, ram: Option<(u64,u64)>, keep_alive: bool, music: String }
++#[cfg(target_os = "android")]
++fn sample(ctx: &egui::Context) -> Sample {
++    let now = ctx.input(|i| i.time);
++    let id = egui::Id::new("phantom-health-sample");
++    if let Some(s) = ctx.data_mut(|d| d.get_temp::<Sample>(id)) {
++        if now-s.at < 1.5 { return s; }
++    }
++    let s = Sample { at: now, ram: rustudio_core::android_ffi::memory_stats_mb(),
++        keep_alive: rustudio_core::android_ffi::phantom_keep_alive(),
++        music: rustudio_core::android_ffi::phantom_music_status() };
++    ctx.data_mut(|d| d.insert_temp(id,s.clone()));
++    s
++}
++
++pub fn status(ed: &Editor, ui: &mut egui::Ui) {
++    let (color, status) = ed.mcp_status_text();
++    let clients = ed.mcp.clients().len();
++    ui.horizontal_wrapped(|ui| {
++        ui.label(RichText::new(format!("● {status}")).color(color).strong());
++        ui.label(format!("{clients} client(s)"));
++        ui.label(format!("{} pending", ed.mcp.pending.len() + ed.mcp.confirm.len()));
++    });
++    #[cfg(target_os = "android")]
++    {
++        let s = sample(ui.ctx());
++        let pressure = rustudio_core::thermal::pressure().as_str();
++        let low_ram = rustudio_render::gpu_caps::android_is_low_ram();
++        let fps_cap = rs::phantom_frame_cap(low_ram);
++        ui.horizontal_wrapped(|ui| {
++            ui.label(format!("UI {:.0} FPS", ed.fps));
++            ui.label(format!("Cap {}", fps_cap.map_or("system".into(), |f| format!("{f:.0}"))));
++            ui.label(format!("Thermal: {pressure}"));
++        });
++        ui.horizontal_wrapped(|ui| {
++            if let Some((used, available)) = s.ram {
++                ui.label(format!("RAM {used} MiB · free {available} MiB"));
++            } else { ui.label("RAM unavailable"); }
++            ui.label(if low_ram { "Low-RAM device" } else { "Standard device" });
++        });
++        ui.label(RichText::new(if s.keep_alive {
++            "Background service active"
++        } else { "Background service inactive · Android may suspend MCP" }).small());
++        ui.ctx().request_repaint_after(std::time::Duration::from_millis(1500));
++    }
++}
++
++#[cfg(target_os = "android")]
++pub fn music(ui: &mut egui::Ui) {
++    use rustudio_core::android_ffi as a;
++    let s = sample(ui.ctx());
++    ui.label(RichText::new("Local soundtrack").strong());
++    ui.label(RichText::new(s.music).small());
++    ui.horizontal_wrapped(|ui| {
++        if ui.button("Choose audio").clicked() { a::phantom_music_pick(); }
++        if ui.button("Play / Pause").clicked() { a::phantom_music_toggle(); }
++        if ui.button("Stop").clicked() { a::phantom_music_stop(); }
++    });
++    let key = egui::Id::new("phantom-music-volume");
++    let mut volume = ui.ctx().data_mut(|d| d.get_temp::<i32>(key)).unwrap_or(35);
++    if ui.add(egui::Slider::new(&mut volume, 0..=100).text("Volume %")).changed() {
++        ui.ctx().data_mut(|d| d.insert_temp(key,volume));
++        a::phantom_music_volume(volume);
++    }
++    ui.label(RichText::new("Optional local file. Pauses when the app is hidden.").small());
++}
++
++pub fn ai_first_dock(ed: &mut Editor) {
++    use rustudio_core::mobile_layout::{MenuItem, MobileAction, WidgetKind};
++    let old = ed.mobile_ui.layout.clone();
++    let Some(widget) = ed.mobile_ui.layout.widgets.iter_mut().find(|w| w.id == "drawers") else { return; };
++    let WidgetKind::Bar { items, .. } = &mut widget.kind else { return; };
++    for action in [MobileAction::DrawerBrowser, MobileAction::DrawerAssistant] {
++        if let Some(i) = items.iter().position(|item| matches!(item, MenuItem::Action { action: a } if *a == action)) {
++            let item = items.remove(i); items.insert(0,item);
++        }
++    }
++    ed.mobile_ui.layout_undo = Some(old);
++    ed.mobile_ui.layout.save_to_disk();
++}
++
++pub fn workspace(ed: &mut Editor, ui: &mut egui::Ui) {
++    let area = ui.available_rect_before_wrap();
++    let safe = area.shrink(12.);
++    let pad: f32 = if area.height() > area.width() { 110. } else { 44. };
++    let top = pad.min((area.height()*0.22).max(4.));
++    ui.add_space(top);
++    egui::ScrollArea::vertical().id_salt("phantom-workspace-scroll")
++        .max_height((area.height()-top-48.).max(80.)).show(ui, |ui| {
++    ui.vertical_centered(|ui| {
++        egui::Frame::new().fill(Color32::from_black_alpha(204))
++            .corner_radius(20.).stroke(egui::Stroke::new(1.,Color32::from_gray(77)))
++            .inner_margin(14.).show(ui, |ui| {
++                ui.set_max_width(safe.width().min(500.).max(100.));
++                ui.label(RichText::new("PHANTOM WORKSPACE").size(20.).strong().color(Color32::WHITE));
++                ui.label(RichText::new("Viewport sleeping · AI editing remains available").small());
++                status(ed,ui);
++                ui.separator();
++                ui.horizontal_wrapped(|ui| {
++                    if ui.button("Resume viewport").clicked() { rs::set_phantom_profile(PhantomProfile::Balanced); }
++                    if ui.button("MCP dashboard").clicked() { ed.mcp.panel_open = true; ed.mcp.tab = crate::mcp::ui::Tab::Settings; }
++                    if ui.button("Web AI").clicked() { ed.mobile_open_drawer(crate::mobile_ui::MobileDrawer::Browser); }
++                    if ui.button("Activity").clicked() { ed.mcp.tab = crate::mcp::ui::Tab::Activity; ed.mcp.panel_open = true; }
++                });
++                if ed.mcp.wanted() && ui.add(egui::Button::new(RichText::new("Disconnect AI").color(Color32::LIGHT_RED))).clicked() {
++                    ed.mcp.phantom_stop();
++                }
++            });
++    });
++    });
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn automatic_caps_respect_device_class_and_idle() {
++        assert_eq!(PhantomProfile::Balanced.fps_cap(true,true),Some(45.));
++        assert_eq!(PhantomProfile::Balanced.fps_cap(true,false),Some(60.));
++        assert_eq!(PhantomProfile::Balanced.fps_cap(false,false),Some(30.));
++        assert_eq!(PhantomProfile::Overdrive.fps_cap(true,true),None);
++        assert_eq!(PhantomProfile::Phantom.fps_cap(false,true),Some(15.));
++    }
++}
+diff --git a/src/royal_glass.rs b/src/royal_glass.rs
+index e1d7265..6338fb5 100644
+--- a/src/royal_glass.rs
++++ b/src/royal_glass.rs
+@@ -5,6 +5,7 @@ use std::time::Duration;
+ pub fn enabled() -> bool { cfg!(target_os = "android") }
+ pub fn animated() -> bool {
+     enabled() && !rustudio_core::rustudio_settings::royal_potato_mode()
++        && rustudio_core::rustudio_settings::phantom_profile() != rustudio_core::rustudio_settings::PhantomProfile::Potato
+ }
+ pub fn ink() -> Color32 { Color32::from_white_alpha(191) }
+ 
+diff --git a/tools/android/java/io/github/rippelz/rustudio/RustudioActivity.java b/tools/android/java/io/github/rippelz/rustudio/RustudioActivity.java
+index ed553c6..7fefe1e 100644
+--- a/tools/android/java/io/github/rippelz/rustudio/RustudioActivity.java
++++ b/tools/android/java/io/github/rippelz/rustudio/RustudioActivity.java
+@@ -92,6 +92,8 @@ public class RustudioActivity extends NativeActivity {
+     private static final int REQ_FOLDER_DIALOG = 41002;
+     private static final int REQ_SAVE_DIALOG = 41003;
+     private static final int REQ_MICROPHONE = 41004;
++    private static final int REQ_PHANTOM_MUSIC = 41005;
++    private final PhantomMusic phantomMusic = new PhantomMusic();
+     // How a staged export ended: ExportOutcome::from_native (export_outcome.rs).
+     private static final int EXPORT_WRITTEN = 0;
+     private static final int EXPORT_FAILED = 2;
+@@ -972,6 +974,7 @@ public class RustudioActivity extends NativeActivity {
+ 
+     @Override
+     protected void onDestroy() {
++        phantomMusic.release();
+         browserPanel.destroy();
+         playDiscovery.browse(this, false);
+         playDiscovery.request(this, 0, "", "");
+@@ -1006,6 +1009,129 @@ public class RustudioActivity extends NativeActivity {
+         }
+     }
+ 
++    // Local audio is user-selected through SAF, never fetched from a network.
++    public void pickPhantomMusic() {
++        runOnUiThread(() -> {
++            try {
++                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
++                intent.addCategory(Intent.CATEGORY_OPENABLE);
++                intent.setType("audio/*");
++                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
++                startActivityForResult(intent, REQ_PHANTOM_MUSIC);
++            } catch (Exception e) { phantomMusic.status = "Audio picker unavailable"; }
++        });
++    }
++    public void togglePhantomMusic() { runOnUiThread(() -> phantomMusic.toggle()); }
++    public void stopPhantomMusic() { runOnUiThread(() -> phantomMusic.release()); }
++    public void setPhantomMusicVolume(int percent) {
++        runOnUiThread(() -> phantomMusic.setVolume(percent));
++    }
++    public String getPhantomMusicStatus() { return phantomMusic.status; }
++
++    private final class PhantomMusic {
++        private android.media.MediaPlayer player;
++        private boolean prepared = false;
++        private boolean visible = false;
++        private boolean hasFocus = false;
++        private int volume = 35;
++        private String name = "";
++        private volatile String status = "No soundtrack selected";
++        private final android.media.AudioManager.OnAudioFocusChangeListener focus = change -> {
++            if (change <= 0) runOnUiThread(this::pause);
++        };
++        private android.media.AudioManager manager() {
++            return (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
++        }
++        private void abandonFocus() {
++            if (!hasFocus) return;
++            hasFocus = false;
++            android.media.AudioManager am = manager();
++            if (am != null) am.abandonAudioFocus(focus);
++        }
++        private void open(Uri uri) {
++            release();
++            try {
++                name = queryDisplayName(uri);
++                if (name == null || name.isEmpty()) name = "Local audio";
++                android.media.MediaPlayer p = new android.media.MediaPlayer();
++                player = p;
++                p.setAudioAttributes(new android.media.AudioAttributes.Builder()
++                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
++                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build());
++                p.setDataSource(RustudioActivity.this, uri);
++                p.setLooping(true);
++                p.setVolume(volume / 100f, volume / 100f);
++                p.setOnPreparedListener(ready -> {
++                    if (player != ready) return;
++                    prepared = true;
++                    status = "Ready: " + name;
++                    // Opening the document picker is an explicit user action.
++                    // Never begin playback while another app is visible.
++                    if (visible) play();
++                });
++                p.setOnErrorListener((failed, what, extra) -> {
++                    if (player == failed) {
++                        release();
++                        status = "Unsupported audio or playback error";
++                    }
++                    return true;
++                });
++                status = "Loading audio";
++                p.prepareAsync();
++            } catch (Exception e) {
++                release();
++                status = "Could not open this audio";
++            }
++        }
++        private void play() {
++            if (!visible || !prepared || player == null) return;
++            android.media.AudioManager am = manager();
++            if (am == null || am.requestAudioFocus(focus,
++                    android.media.AudioManager.STREAM_MUSIC,
++                    android.media.AudioManager.AUDIOFOCUS_GAIN) != android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
++                status = "Audio focus unavailable";
++                return;
++            }
++            hasFocus = true;
++            try {
++                player.start();
++                status = "Playing: " + name;
++            } catch (Exception e) {
++                abandonFocus();
++                status = "Playback failed";
++            }
++        }
++        private void toggle() {
++            if (player == null || !prepared) return;
++            try {
++                if (player.isPlaying()) pause(); else play();
++            } catch (Exception ignored) { pause(); }
++        }
++        private void pause() {
++            if (player != null && prepared) {
++                try { if (player.isPlaying()) player.pause(); } catch (Exception ignored) {}
++                status = "Paused: " + name;
++            }
++            abandonFocus();
++        }
++        private void setVolume(int percent) {
++            volume = Math.max(0, Math.min(100, percent));
++            if (player != null) {
++                try { player.setVolume(volume / 100f, volume / 100f); } catch (Exception ignored) {}
++            }
++        }
++        private void release() {
++            abandonFocus();
++            android.media.MediaPlayer old = player;
++            player = null;
++            prepared = false;
++            if (old != null) {
++                try { old.release(); } catch (Exception ignored) {}
++            }
++            status = "No soundtrack selected";
++        }
++    }
++
+     private void stopKeepAliveService() {
+         try {
+             stopService(new Intent(this, KeepAliveService.class));
+@@ -1020,6 +1146,7 @@ public class RustudioActivity extends NativeActivity {
+     @Override
+     protected void onResume() {
+         super.onResume();
++        phantomMusic.visible = true;
+         if (!imeDesired && lastImeHeightDp <= 10.0f) {
+             applyImmersiveMode();
+         }
+@@ -1029,6 +1156,8 @@ public class RustudioActivity extends NativeActivity {
+ 
+     @Override
+     protected void onPause() {
++        phantomMusic.visible = false;
++        phantomMusic.pause();
+         browserPanel.onPause();
+         releaseHardwareMouseCapture(false);
+         super.onPause();
+@@ -2365,6 +2494,12 @@ public class RustudioActivity extends NativeActivity {
+ 
+     @Override
+     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
++        if (requestCode == REQ_PHANTOM_MUSIC) {
++            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
++                phantomMusic.open(data.getData());
++            }
++            return;
++        }
+         if (requestCode == REQ_SAVE_DIALOG) {
+             if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                 finishFileDialog(null);
