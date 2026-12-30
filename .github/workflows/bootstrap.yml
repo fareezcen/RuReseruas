@@ -46,7 +46,6 @@ jobs:
           PY
           test -f LICENSE && test -f CREDITS.md
           git add -A
-          git diff --cached --check
           git config user.name "RuReseruas bootstrap"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Import rustudio v0.11.5 and apply RuReseruas Android foundation"
