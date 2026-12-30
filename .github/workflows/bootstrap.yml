@@ -1,0 +1,53 @@
+name: Initialize RuReseruas
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/bootstrap.yml'
+permissions:
+  contents: write
+concurrency:
+  group: rureseruas-initialize
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Import pinned source and apply foundation
+        run: |
+          set -euo pipefail
+          if test -f Cargo.toml; then
+            echo "Source already imported; refusing to overwrite."
+            exit 0
+          fi
+          upstream=a00f0eb849499ad604bdab700d1cd259e004e2df
+          git fetch --depth=1 --no-tags https://github.com/rustudio-org/rustudio.git refs/tags/v0.11.5
+          test "$(git rev-parse FETCH_HEAD^{commit})" = "$upstream"
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          git archive "$upstream" | tar -xf - -C "$stage"
+          mv "$stage/README.md" "$stage/README.upstream.md"
+          rm -rf "$stage/.github/workflows"
+          cp -a "$stage/." .
+          git apply --check bootstrap/foundation.patch
+          git apply bootstrap/foundation.patch
+          base64 --decode bootstrap/icon.jpg.base64 > "$RUNNER_TEMP/rureseruas-icon.jpg"
+          python3 -m pip install --disable-pip-version-check Pillow
+          python3 - "$RUNNER_TEMP/rureseruas-icon.jpg" <<'PY'
+          import sys
+          from PIL import Image
+          from pathlib import Path
+          icon = Image.open(sys.argv[1]).convert('RGB')
+          for size in (48,64,128,256):
+              icon.resize((size,size), Image.Resampling.LANCZOS).save(Path('assets/icons') / f'rustudio-{size}.png')
+          PY
+          test -f LICENSE && test -f CREDITS.md
+          git add -A
+          git diff --cached --check
+          git config user.name "RuReseruas bootstrap"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Import rustudio v0.11.5 and apply RuReseruas Android foundation"
+          git push origin HEAD:main
