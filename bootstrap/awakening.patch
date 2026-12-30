@@ -1,0 +1,429 @@
+diff --git a/crates/rustudio-core/src/rustudio_settings.rs b/crates/rustudio-core/src/rustudio_settings.rs
+index f72f62b..b8b678d 100644
+--- a/crates/rustudio-core/src/rustudio_settings.rs
++++ b/crates/rustudio-core/src/rustudio_settings.rs
+@@ -1930,6 +1930,16 @@ pub fn inactive(o: &Opt) -> Option<&'static str> {
+ /// The default of an on/off option (Use live DataStores, project paths
+ /// outside the repository, built-in plugins, invert camera Y, virtual mouse,
+ /// natural scrolling, and debug logging start off; Roblox's CoreScripts start on).
++/// RuReseruas: opt-in mobile preview suspension. The document and MCP remain alive.
++pub fn ai_only_mode() -> bool {
++    cfg!(target_os = "android") && saved("rureseruas_ai_only").and_then(|v| v.as_bool()).unwrap_or(false)
++}
++
++pub fn set_ai_only_mode(enabled: bool) {
++    set("rureseruas_ai_only", enabled.then_some(Value::Bool(true)));
++    flush();
++}
++
+ pub fn bool_default(key: &str) -> bool {
+     if key == "live_data" {
+         return cfg!(target_arch = "wasm32");
+diff --git a/src/app.rs b/src/app.rs
+index e5196f5..117f526 100644
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -6540,6 +6540,26 @@ impl RustudioApp {
+         [plugins, sim, mcp].into_iter().flatten().min()
+     }
+ 
++    #[cfg(target_os = "android")]
++    pub(crate) fn ai_idle_deadline(&mut self, now: Instant) -> Option<Instant> {
++        if !self.ed.app_suspended || !rustudio_core::rustudio_settings::ai_only_mode() {
++            return None;
++        }
++        let since = self.ed.app_suspended_at?;
++        if self.ed.mcp.has_work() || self.ed.mcp.has_urgent_work() {
++            self.ed.mcp.last_ai_contact = now;
++        }
++        let deadline = since.max(self.ed.mcp.last_ai_contact) + Duration::from_secs(3600);
++        if now < deadline {
++            return Some(deadline);
++        }
++        if self.ed.ai_idle_checkpoint() {
++            rustudio_core::android_ffi::finish_activity();
++        }
++        // If the checkpoint failed or a play/live session remains, do not risk unsaved data.
++        Some(now + Duration::from_secs(60))
++    }
++
+     fn tick_mcp_between_frames(&mut self, now: Instant) -> Option<Instant> {
+         if self.ed.place_loading() || !self.ed.mcp.is_background_active() {
+             return None;
+@@ -6558,6 +6578,10 @@ impl RustudioApp {
+         if !self.ed.app_suspended || urgent || now >= self.last_mcp_bg_tick + interval {
+             self.last_mcp_bg_tick = now;
+             self.ed.mcp_tick(&ctx);
++            #[cfg(target_os = "android")]
++            if self.ed.app_suspended && rustudio_core::rustudio_settings::ai_only_mode() {
++                self.ed.autosave_tick(&ctx);
++            }
+         }
+         let has_work = self.ed.mcp.has_urgent_work() || self.ed.mcp.has_work();
+         if !self.ed.app_suspended {
+@@ -6993,14 +7017,22 @@ impl RustudioApp {
+         #[cfg(target_arch = "wasm32")]
+         let device_tick = false;
+         if !device_tick && ed.game.play.is_some() && !rustudio_core::profiler::pixel_inspect::freeze_frame() {
+-            ed.game.pre_capture_focused_client_input(&ctx);
++            let lazy = rustudio_core::rustudio_settings::mobile_ui()
++                && rustudio_core::rustudio_settings::ai_only_mode() && !ed.mcp.needs_visual_frame();
++            if !lazy {
++                ed.game.pre_capture_focused_client_input(&ctx);
++            }
+             let step = ed.game.play_step(dt);
+             if ed.game.fixed_dt.is_some() && ed.harness.run.play_started.is_some() {
+                 ed.harness.run.advance_play_game_time(step, ed.game.fixed_dt);
+             }
+             let _p = rustudio_core::bench::scope("play_tick");
+             crate::present_trace::mark("sim0");
+-            ed.play_tick(&ctx, step);
++            if lazy {
++                ed.play_tick_hidden(step);
++            } else {
++                ed.play_tick(&ctx, step);
++            }
+             crate::present_trace::mark("sim1");
+         }
+         self.watchdog.stage("Play tick", "plugins");
+@@ -7206,6 +7238,7 @@ impl RustudioApp {
+                 ctx.request_repaint();
+             }
+             ed.generator_floating_popovers_ui(&ctx);
++        #[cfg(not(target_os = "android"))]
+         crate::christmas::paint_overlay(&ctx);
+             finish_mobile_ime_and_clipboard(&ctx);
+             #[cfg(target_arch = "wasm32")]
+@@ -8196,6 +8229,7 @@ impl RustudioApp {
+             });
+         }
+         ed.generator_floating_popovers_ui(&ctx);
++        #[cfg(not(target_os = "android"))]
+         crate::christmas::paint_overlay(&ctx);
+         ed.harness_tick(&ctx, &self.watchdog);
+         #[cfg(unix)]
+diff --git a/src/autosave.rs b/src/autosave.rs
+index b6abd48..7b4dbff 100644
+--- a/src/autosave.rs
++++ b/src/autosave.rs
+@@ -713,6 +713,26 @@ impl Editor {
+         }
+     }
+ 
++    #[cfg(target_os = "android")]
++    pub(crate) fn ai_idle_checkpoint(&mut self) -> bool {
++        if self.game.play.is_some() || self.place_loading() || self.live_session_open() {
++            return false;
++        }
++        if !self.game.doc.dirty() {
++            return true;
++        }
++        self.autosave_on_suspend();
++        if self.autosave.tracked_doc_id == Some(self.game.doc.id)
++            && self.autosave.last_autosaved_rev == Some(self.game.doc.revision)
++        {
++            // Recover on next startup rather than associate with a dead PID.
++            self.autosave_on_mobile_exit();
++            true
++        } else {
++            false
++        }
++    }
++
+     #[cfg(not(target_arch = "wasm32"))]
+     fn build_autosave_job_inputs(
+         &self,
+diff --git a/src/mcp/exec.rs b/src/mcp/exec.rs
+index 832b415..6f1556a 100644
+--- a/src/mcp/exec.rs
++++ b/src/mcp/exec.rs
+@@ -1291,7 +1291,12 @@ impl Editor {
+     fn mcp_set_camera(&mut self, a: &J) -> R<ToolResult> {
+         let p: Vec<f32> = a.get("position").and_then(|p| p.as_array()).map(|v| v.iter().filter_map(|x| x.as_f64().map(|f| f as f32)).collect()).unwrap_or_default();
+         let [x, y, z] = p[..] else { return Err("position: [x, y, z]".into()) };
+-        let cam = &mut self.game.cam;
++        let ai = rustudio_core::rustudio_settings::ai_only_mode() && !self.game.is_playing();
++        let cam = if ai {
++            self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone())
++        } else {
++            &mut self.game.cam
++        };
+         cam.pos = glam::Vec3::new(x, y, z);
+         if let Some(yaw) = num(a, "yaw") {
+             cam.yaw = (yaw as f32).to_radians();
+@@ -1303,7 +1308,7 @@ impl Editor {
+             cam.fov_deg = (fov as f32).clamp(1.0, 179.0);
+         }
+         cam.focus = cam.pos + cam.forward() * 50.0;
+-        Ok(ToolResult::text("Camera moved"))
++        Ok(ToolResult::text(if ai { "Independent AI edit camera moved" } else { "Camera moved" }))
+     }
+ 
+     /// Places the editor camera where it sees the target (`frame_shot`): the
+@@ -1340,7 +1345,10 @@ impl Editor {
+         let half = (hi - lo) * 0.5;
+         let radius = half.length().max(1.0);
+         let dist = (radius * 2.4 + 10.0).clamp(14.0, 900.0);
+-        let fov = self.game.cam.fov_deg.to_radians();
++        let camera = if rustudio_core::rustudio_settings::ai_only_mode() && !self.game.is_playing() {
++            self.mcp.ai_camera.as_ref().unwrap_or(&self.game.cam)
++        } else { &self.game.cam };
++        let fov = camera.fov_deg.to_radians();
+         let dist = dist.max(radius / (fov * 0.5).tan() * 1.15);
+         let samples = [
+             centre,
+@@ -1389,7 +1397,7 @@ impl Editor {
+             }
+             false
+         };
+-        let cur = self.game.cam.forward();
++        let cur = camera.forward();
+         let bearing0 = num(a, "bearing").map(|b| (b as f32).to_radians()).unwrap_or_else(|| (-cur.x).atan2(-cur.z));
+         let mut best: Option<(usize, Vec3)> = None;
+         'search: for elev in [32.0f32, 52.0, 16.0, 72.0] {
+@@ -1420,7 +1428,12 @@ impl Editor {
+     /// Puts the editor camera at `eye` looking at `at`.
+     fn aim_camera(&mut self, eye: glam::Vec3, at: glam::Vec3) {
+         let look = (at - eye).normalize_or(glam::Vec3::NEG_Z);
+-        let cam = &mut self.game.cam;
++        let ai = rustudio_core::rustudio_settings::ai_only_mode() && !self.game.is_playing();
++        let cam = if ai {
++            self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone())
++        } else {
++            &mut self.game.cam
++        };
+         cam.pos = eye;
+         cam.yaw = (-look.x).atan2(-look.z);
+         cam.pitch = look.y.clamp(-1.0, 1.0).asin();
+diff --git a/src/mcp/mod.rs b/src/mcp/mod.rs
+index ffbea6c..dc769b7 100644
+--- a/src/mcp/mod.rs
++++ b/src/mcp/mod.rs
+@@ -356,6 +356,8 @@ pub struct Mcp {
+     pub tab: ui::Tab,
+     pub output: OutputMirror,
+     pub(crate) views: exec::DrawnViews,
++    pub(crate) ai_camera: Option<rustudio_render::camera::Camera>,
++    pub(crate) last_ai_contact: Instant,
+     next_id: u64,
+     /// The person allowed every call until the window closes.
+     pub allow_all: bool,
+@@ -396,6 +398,8 @@ impl Default for Mcp {
+             tab: ui::Tab::Settings,
+             output: OutputMirror::default(),
+             views: Default::default(),
++            ai_camera: None,
++            last_ai_contact: Instant::now(),
+             next_id: 1,
+             allow_all: false,
+             started: false,
+@@ -528,6 +532,15 @@ impl Mcp {
+ 
+     /// True when MCP has incoming jobs or in-flight ops that should be ticked
+     /// immediately rather than waiting for the idle background poll cadence.
++    pub(crate) fn needs_visual_frame(&self) -> bool {
++        self.pending.iter().any(|p| match &p.op {
++            Op::Shot { .. } | Op::Record(_) | Op::PixelInspect { .. } | Op::Input { .. } => true,
++            #[cfg(not(target_arch = "wasm32"))]
++            Op::ShotPath { .. } => true,
++            _ => false,
++        })
++    }
++
+     pub fn has_urgent_work(&self) -> bool {
+         if !self.pending.is_empty() {
+             return true;
+@@ -737,6 +750,7 @@ impl Mcp {
+     }
+ 
+     fn log_start(&mut self, job: &Job) -> u64 {
++        self.last_ai_contact = Instant::now();
+         let id = self.next_id;
+         self.next_id += 1;
+         let mut args = job.args.to_string();
+@@ -803,6 +817,9 @@ impl crate::app::Editor {
+         }
+         self.mcp.output.sync(&self.game.log, self.game.log_drained);
+         let rev = (self.game.doc.id, self.game.doc.revision);
++        if self.mcp.doc_rev.0 != rev.0 {
++            self.mcp.ai_camera = None;
++        }
+         if (self.mcp.doc_rev.0, self.mcp.doc_rev.1) != rev {
+             self.mcp.doc_rev = (rev.0, rev.1, Instant::now());
+         }
+@@ -846,6 +863,9 @@ impl crate::app::Editor {
+         if !any_transport {
+             return;
+         }
++        if let Some(seen) = self.mcp.clients().iter().map(|c| c.last_seen).max() {
++            self.mcp.last_ai_contact = self.mcp.last_ai_contact.max(seen);
++        }
+         let mut jobs: Vec<Job> = Vec::new();
+         #[cfg(not(target_arch = "wasm32"))]
+         if let Some(s) = &self.mcp.server {
+diff --git a/src/mcp/tools.rs b/src/mcp/tools.rs
+index 447dc8e..8b8d89f 100644
+--- a/src/mcp/tools.rs
++++ b/src/mcp/tools.rs
+@@ -273,7 +273,7 @@ pub static TOOLS: &[ToolDef] = &[
+         "Sends keyboard and mouse input to the window as a person would (in Play the game gets it). Each step: {\"key\": \"W\", \"hold\": 0.5} (egui key names: A-Z, Num0-9, Space, Enter, Escape, Tab, ArrowUp…, F1…), {\"click\": [x, y]} (3D view pixels), {\"type\": \"text\"}, {\"wheel\": notches}, {\"move\": [dx, dy]} (raw mouse motion), with optional \"at\" seconds from now. Waits until the last step has happened.",
+         r#"{"steps": {"type": "array", "items": {"type": "object"}}}"#, ["steps"]),
+     tool!("frame_shot", Play, true, false,
+-        "Frames an instance (or a point and radius) and returns a screenshot of it: tries camera positions round it (elevation and bearing), keeps the first from which parts and terrain don't hide it, and moves the editor camera there. For checking one spot in a big place without placing the camera by hand. Returns the PNG; with `path` it is also saved there.",
++        "Frames an instance (or a point and radius) and returns a screenshot of it: tries camera positions round it (elevation and bearing), keeps the first from which parts and terrain don't hide it, and moves the editor camera there (the independent AI edit camera on RuReseruas Android AI Only). For checking one spot in a big place without placing the camera by hand. Returns the PNG; with `path` it is also saved there.",
+         r#"{"target": {"type": "string", "description": "Instance path (GetFullName) or id; its parts' bounds are framed"}, "point": {"type": "array", "items": {"type": "number"}, "description": "[x, y, z] to frame instead of a target"}, "radius": {"type": "number", "description": "Studs round `point` to keep in view (default 8)"}, "bearing": {"type": "number", "description": "Preferred compass bearing in degrees to look from (default: the current camera's)"}, "path": {"type": "string", "description": "Also save the PNG here (absolute path)"}}"#, []),
+     tool!("shot_path", Play, true, false,
+         "Renders one frame per camera pose into a folder (0000.png, 0001.png, ...): a flight, a ride line or a turntable for review or a video. Each pose is {\"position\": [x, y, z], \"look_at\": [x, y, z]}; each frame is drawn after its pose is set. At most 3000 poses. Refuses to overwrite existing target PNGs unless `overwrite` is true.",
+diff --git a/src/mcp/ui.rs b/src/mcp/ui.rs
+index 6f12274..c4054f6 100644
+--- a/src/mcp/ui.rs
++++ b/src/mcp/ui.rs
+@@ -758,6 +758,22 @@ impl Editor {
+         section_divider(ui);
+         ui.add_space(12.0);
+ 
++        #[cfg(target_os = "android")]
++        {
++            section_heading(ui, "RuReseruas · AI Only");
++            ui.add_space(8.0);
++            let mut enabled = rustudio_core::rustudio_settings::ai_only_mode();
++            setting_row(ui, narrow, "AI Only / Lazy Viewport", |ui| {
++                if toggle_row(ui, &mut enabled, None, touch_sized) {
++                    rustudio_core::rustudio_settings::set_ai_only_mode(enabled);
++                }
++            });
++            ui.label(RichText::new("Render only for visual MCP requests. Play and Run keep simulating. Background editing remains available while the editor session is alive.").size(11.5).color(theme::text_dim()));
++            ui.add_space(12.0);
++            section_divider(ui);
++            ui.add_space(12.0);
++        }
++
+         section_heading(ui, "Transport");
+         ui.add_space(8.0);
+         setting_row(ui, narrow, "Protocol", |ui| {
+diff --git a/src/mobile_ui.rs b/src/mobile_ui.rs
+index 7edfb79..36c1d72 100644
+--- a/src/mobile_ui.rs
++++ b/src/mobile_ui.rs
+@@ -4372,11 +4372,34 @@ impl Editor {
+             self.mobile_ui.anims.drawer,
+         );
+ 
++        let ai_only = rustudio_core::rustudio_settings::ai_only_mode()
++            && !self.mobile_ui.customize_mode;
++        let ai_visual = self.mcp.needs_visual_frame();
+         // 1. Full-bleed 3D viewport!
+         egui::CentralPanel::default()
+             .frame(Frame::new().fill(theme::bg()))
+             .show(ui, |ui| {
+-                if browser_occludes_viewport || scripts_occludes_viewport {
++                if ai_only && !ai_visual {
++                    self.game.viewport_rect = ui.available_rect_before_wrap();
++                    ui.vertical_centered(|ui| {
++                        ui.add_space((ui.available_height() * 0.26).max(12.0));
++                        egui::Frame::new()
++                            .fill(egui::Color32::from_rgba_unmultiplied(20, 20, 20, 204))
++                            .corner_radius(egui::CornerRadius::same(24))
++                            .inner_margin(egui::Margin::same(14))
++                            .show(ui, |ui| {
++                                ui.label(egui::RichText::new("RuReseruas · AI Only").size(22.0).strong().color(egui::Color32::WHITE));
++                                ui.label(egui::RichText::new("Viewport sleeping · MCP stays available").color(egui::Color32::LIGHT_GRAY));
++                                ui.label(egui::RichText::new(format!("{} active MCP client(s)", self.mcp.clients().len())).color(egui::Color32::LIGHT_GRAY));
++                                if ui.add(egui::Button::new("Resume 3D preview").corner_radius(20.0)).clicked() {
++                                    rustudio_core::rustudio_settings::set_ai_only_mode(false);
++                                    ui.ctx().request_repaint();
++                                }
++                            });
++                    });
++                    return;
++                }
++                if (browser_occludes_viewport || scripts_occludes_viewport) && !ai_visual {
+                     // Fullscreen/IME-expanded opaque Browser or Script Editor
+                     // covers the entire visible viewport; skip 3D scene
+                     // rendering behind it to avoid GPU/RAM contention and
+@@ -4407,7 +4430,14 @@ impl Editor {
+                         return;
+                     }
+                 }
+-                self.viewport_ui(ui);
++                if ai_only && ai_visual && !playing {
++                    let ai_cam = self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone()).clone();
++                    let user_cam = std::mem::replace(&mut self.game.cam, ai_cam);
++                    self.viewport_ui(ui);
++                    self.mcp.ai_camera = Some(std::mem::replace(&mut self.game.cam, user_cam));
++                } else {
++                    self.viewport_ui(ui);
++                }
+             });
+         self.hud.status_drawn = true;
+ 
+@@ -10794,6 +10824,13 @@ impl Editor {
+                                     };
+                                 self.mobile_dock_button(ui, drawer, show_dock_label);
+                                 if drawer == MobileDrawer::Browser {
++                                    #[cfg(target_os = "android")]
++                                    {
++                                        let enabled = rustudio_core::rustudio_settings::ai_only_mode();
++                                        if ui.selectable_label(enabled, "AI Only").on_hover_text("Sleep 3D viewport while using the AI web hub").clicked() {
++                                            rustudio_core::rustudio_settings::set_ai_only_mode(!enabled);
++                                        }
++                                    }
+                                     let full = &mut self.mobile_ui.browser_fullscreen;
+                                     let (icon, tip) = if *full { ("minimize", "Restore size") } else { ("maximize", "Fullscreen") };
+                                     if icon_pill(ui, icon, 28.0, *full, theme::text(), tip).clicked() {
+diff --git a/src/mobile_ui/browser.rs b/src/mobile_ui/browser.rs
+index eeeff3b..a1774b7 100644
+--- a/src/mobile_ui/browser.rs
++++ b/src/mobile_ui/browser.rs
+@@ -194,6 +194,24 @@ pub(super) fn show(ui: &mut Ui) {
+     if tab.invalid {
+         ui.label("Enter an HTTPS address.");
+     }
++    #[cfg(target_os = "android")]
++    if !tab.editing {
++        egui::ScrollArea::horizontal().id_salt("rureseruas-ai-hub").auto_shrink([false, true]).show(ui, |ui| {
++            ui.horizontal(|ui| {
++                for (name, url) in [
++                    ("ChatGPT", "https://chatgpt.com/"),
++                    ("Claude", "https://claude.ai/"),
++                    ("Gemini", "https://gemini.google.com/"),
++                    ("DeepSeek", "https://chat.deepseek.com/"),
++                ] {
++                    if ui.add(egui::Button::new(name).corner_radius(16.0)).clicked() {
++                        tab.command = url.to_owned();
++                        tab.status_at = None;
++                    }
++                }
++            });
++        });
++    }
+     let rect = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+     if ui.is_enabled() && ui.is_visible() && ui.opacity() >= 0.99 && rect.is_positive() {
+         tab.host = Some((ui.layer_id(), rect));
+diff --git a/src/native_loop.rs b/src/native_loop.rs
+index 2f8749a..200859f 100644
+--- a/src/native_loop.rs
++++ b/src/native_loop.rs
+@@ -920,7 +920,9 @@ impl ApplicationHandler<UserEvent> for NativeLoop<'_> {
+             if let Some(app) = self.app_handle.borrow().as_ref().and_then(Weak::upgrade) {
+                 if let Ok(mut app) = app.try_borrow_mut() {
+                     let now = Instant::now();
+-                    if let Some(deadline) = app.tick_between_frames(now, true) {
++                    let work = app.tick_between_frames(now, true);
++                    let idle = app.ai_idle_deadline(now);
++                    if let Some(deadline) = [work, idle].into_iter().flatten().min() {
+                         let min_floor = if app.ed.mcp.has_urgent_work() {
+                             Duration::from_millis(25)
+                         } else {
+diff --git a/tools/android/build-apk.sh b/tools/android/build-apk.sh
+index b73b866..3362667 100755
+--- a/tools/android/build-apk.sh
++++ b/tools/android/build-apk.sh
+@@ -99,6 +99,7 @@ TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
+ API_LEVEL=28
+ 
+ VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
++VERSION="${ANDROID_VERSION_NAME:-$VERSION}"
+ CORE_VERSION="${VERSION%%[-+]*}"
+ IFS='.' read -r V_MAJ V_MIN V_PAT <<< "${CORE_VERSION:-0.8.0}"
+ BUILD_NUM_FILE="$ROOT/tools/android/.build-number"
