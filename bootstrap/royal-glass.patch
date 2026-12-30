@@ -1,0 +1,597 @@
+diff --git a/assets/royal-icons.svg b/assets/royal-icons.svg
+new file mode 100644
+index 0000000..e86de15
+--- /dev/null
++++ b/assets/royal-icons.svg
+@@ -0,0 +1,65 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
++<g id="world">
++<polyline points="12,2 19,5 22,12 19,19 12,22 5,19 2,12 5,5 12,2"/>
++<polyline points="12,2 8,7 7,12 8,17 12,22 16,17 17,12 16,7 12,2"/>
++<polyline points="2,12 22,12"/>
++</g>
++<g id="list-tree">
++<polyline points="4,3 4,19 9,19"/>
++<polyline points="4,12 9,12"/>
++<polyline points="4,5 9,5"/>
++<polyline points="12,5 21,5"/>
++<polyline points="12,12 21,12"/>
++<polyline points="12,19 21,19"/>
++</g>
++<g id="list-details">
++<polyline points="3,5 21,5"/>
++<polyline points="3,12 21,12"/>
++<polyline points="3,19 21,19"/>
++<polyline points="8,2 8,8"/>
++<polyline points="16,9 16,15"/>
++<polyline points="11,16 11,22"/>
++</g>
++<g id="terminal">
++<polyline points="2,4 22,4 22,20 2,20 2,4"/>
++<polyline points="5,8 9,12 5,16"/>
++<polyline points="12,16 19,16"/>
++</g>
++<g id="package">
++<polyline points="12,2 22,7 22,17 12,22 2,17 2,7 12,2"/>
++<polyline points="2,7 12,12 22,7"/>
++<polyline points="12,12 12,22"/>
++<polyline points="7,4.5 17,9.5"/>
++</g>
++<g id="mountain">
++<polyline points="2,20 9,5 15,15 18,10 22,20 2,20"/>
++</g>
++<g id="file-code">
++<polyline points="5,2 14,2 20,8 20,22 5,22 5,2"/>
++<polyline points="14,2 14,8 20,8"/>
++<polyline points="10,12 7,15 10,18"/>
++<polyline points="15,12 18,15 15,18"/>
++</g>
++<g id="sparkles">
++<polyline points="12,2 14.5,9.5 22,12 14.5,14.5 12,22 9.5,14.5 2,12 9.5,9.5 12,2"/>
++<polyline points="20,2 20,6"/>
++<polyline points="18,4 22,4"/>
++</g>
++<g id="folders">
++<polyline points="2,6 9,6 12,9 22,9 22,21 2,21 2,6"/>
++<polyline points="5,3 12,3 15,6 20,6"/>
++</g>
++<g id="activity">
++<polyline points="2,12 7,12 10,3 14,21 17,12 22,12"/>
++</g>
++<g id="movie">
++<polyline points="2,8 22,8 22,21 2,21 2,8 18,2 22,6 2,12"/>
++<polyline points="9,13 15,16 9,19 9,13"/>
++</g>
++<g id="player-play">
++<polyline points="7,3 21,12 7,21 7,3"/>
++</g>
++<g id="player-stop">
++<polyline points="5,5 19,5 19,19 5,19 5,5"/>
++</g>
++</svg>
+diff --git a/crates/rustudio-core/src/rustudio_settings.rs b/crates/rustudio-core/src/rustudio_settings.rs
+index b8b678d..f3b9fed 100644
+--- a/crates/rustudio-core/src/rustudio_settings.rs
++++ b/crates/rustudio-core/src/rustudio_settings.rs
+@@ -1940,6 +1940,16 @@ pub fn set_ai_only_mode(enabled: bool) {
+     flush();
+ }
+ 
++/// Disable Royal Glass decorative animation while retaining the UI and MCP.
++pub fn royal_potato_mode() -> bool {
++    saved("rureseruas_royal_potato").and_then(|v| v.as_bool()).unwrap_or(false)
++}
++
++pub fn set_royal_potato_mode(enabled: bool) {
++    set("rureseruas_royal_potato", enabled.then_some(Value::Bool(true)));
++    flush();
++}
++
+ pub fn bool_default(key: &str) -> bool {
+     if key == "live_data" {
+         return cfg!(target_arch = "wasm32");
+diff --git a/crates/rustudio-engine/src/theme.rs b/crates/rustudio-engine/src/theme.rs
+index b95981b..979ff40 100644
+--- a/crates/rustudio-engine/src/theme.rs
++++ b/crates/rustudio-engine/src/theme.rs
+@@ -545,7 +545,7 @@ pub fn apply(ctx: &egui::Context) {
+         Appearance::Light => egui::Visuals::light(),
+     };
+     v.panel_fill = panel();
+-    v.window_fill = panel();
++    v.window_fill = if cfg!(target_os = "android") { Color32::from_black_alpha(204) } else { panel() };
+     v.extreme_bg_color = panel_dark();
+     v.faint_bg_color = faint_bg();
+     v.override_text_color = Some(text());
+diff --git a/src/addons/mod.rs b/src/addons/mod.rs
+index 2996d77..01dc328 100644
+--- a/src/addons/mod.rs
++++ b/src/addons/mod.rs
+@@ -280,7 +280,8 @@ fn sync_active_state(s: &mut AddonsState, bump_theme_always: bool) {
+         .filter(|e| is_enabled_in(&s.enabled, &e.addon_id))
+         .unwrap_or_else(|| s.registry.default_ui_theme());
+     s.active_ui_theme_id = chosen_ui.theme.id.clone();
+-    let palette = to_engine_palette(&chosen_ui.theme);
++    let mut palette = to_engine_palette(&chosen_ui.theme);
++    crate::royal_glass::palette(&mut palette);
+     s.active_style_guide = convert_style_guide(&chosen_ui.theme.studio_style_guide);
+     let chrome_changed = s.active_chrome != chosen_ui.theme.chrome;
+     if chrome_changed {
+diff --git a/src/lib.rs b/src/lib.rs
+index a7f0619..c8e87b0 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -25,6 +25,7 @@ pub mod android_bridge;
+ pub mod anim_editor;
+ pub mod bee_animate;
+ pub mod mobile_ui;
++mod royal_glass;
+ pub mod virtual_keyboard;
+ pub mod virtual_mouse;
+ pub mod setup_screen;
+diff --git a/src/mcp/ui.rs b/src/mcp/ui.rs
+index c4054f6..5ef9004 100644
+--- a/src/mcp/ui.rs
++++ b/src/mcp/ui.rs
+@@ -768,6 +768,12 @@ impl Editor {
+                     rustudio_core::rustudio_settings::set_ai_only_mode(enabled);
+                 }
+             });
++            let mut potato = rustudio_core::rustudio_settings::royal_potato_mode();
++            setting_row(ui, narrow, "Potato Mode / No decorative animation", |ui| {
++                if toggle_row(ui, &mut potato, None, touch_sized) {
++                    rustudio_core::rustudio_settings::set_royal_potato_mode(potato);
++                }
++            });
+             ui.label(RichText::new("Render only for visual MCP requests. Play and Run keep simulating. Background editing remains available while the editor session is alive.").size(11.5).color(theme::text_dim()));
+             ui.add_space(12.0);
+             section_divider(ui);
+diff --git a/src/mobile_ui.rs b/src/mobile_ui.rs
+index 36c1d72..770b239 100644
+--- a/src/mobile_ui.rs
++++ b/src/mobile_ui.rs
+@@ -1770,6 +1770,7 @@ fn mobile_is_dark() -> bool {
+ /// Translucent glass surface derived from the active UI theme's panel surface.
+ #[inline]
+ pub(crate) fn glass_surface(a: u8) -> Color32 {
++    if crate::royal_glass::enabled() { return Color32::from_black_alpha(a); }
+     let p = theme::panel_dark();
+     if mobile_is_dark() && p == theme::defaults::PANEL_DARK {
+         Color32::from_rgba_unmultiplied(20, 23, 30, a)
+@@ -1792,16 +1793,19 @@ pub(crate) fn glass_ink(a: u8) -> Color32 {
+ /// Primary glass label color with alpha, derived from `theme::text()`.
+ #[inline]
+ pub(crate) fn glass_text(a: u8) -> Color32 {
++    if crate::royal_glass::enabled() { return Color32::from_white_alpha(a.min(191)); }
+     let t = theme::text();
+     Color32::from_rgba_unmultiplied(t.r(), t.g(), t.b(), a)
+ }
+ 
+ fn glass_bg_alpha(opacity: f32) -> Color32 {
++    if crate::royal_glass::enabled() { return Color32::from_black_alpha((opacity.clamp(0.35, 1.0)*204.0/0.88).min(204.) as u8); }
+     let a = (opacity.clamp(0.35, 1.0) * 245.0).round() as u8;
+     glass_surface(a)
+ }
+ 
+ fn glass_border() -> Stroke {
++    if crate::royal_glass::enabled() { return Stroke::new(1., Color32::from_white_alpha(60)); }
+     Stroke::new(1.0, glass_ink(30))
+ }
+ 
+@@ -1809,7 +1813,7 @@ fn glass_frame(margin: Margin, rounding: u8, opacity: f32) -> Frame {
+     Frame::new()
+         .fill(glass_bg_alpha(opacity))
+         .stroke(glass_border())
+-        .corner_radius(CornerRadius::same(rounding))
++        .corner_radius(CornerRadius::same(if crate::royal_glass::enabled() { rounding.max(18) } else { rounding }))
+         .inner_margin(margin)
+ }
+ 
+@@ -2044,9 +2048,9 @@ fn icon_pill(
+     } else {
+         Color32::TRANSPARENT
+     };
+-    ui.painter().rect_filled(r, 8.0, bg);
+-    let col = if active { theme::text_on(bg) } else { tint };
+-    rustudio_engine::ti::paint(ui.painter(), r.shrink(size * 0.24), icon, col);
++    if crate::royal_glass::enabled() { crate::royal_glass::capsule(ui, r, resp.id.with(icon), active); } else { ui.painter().rect_filled(r, 8.0, bg); }
++    let col = if crate::royal_glass::enabled() { crate::royal_glass::ink() } else if active { theme::text_on(bg) } else { tint };
++    crate::royal_glass::paint_icon(ui.painter(), r.shrink(size * 0.24), icon, col);
+     if ui.input(|i| i.has_touch_screen()) {
+         resp
+     } else {
+@@ -2072,15 +2076,15 @@ fn icon_labeled_pill(
+     } else {
+         Color32::TRANSPARENT
+     };
+-    ui.painter().rect_filled(r, 8.0, bg);
+-    let col = if active { theme::text_on(bg) } else { tint };
++    if crate::royal_glass::enabled() { crate::royal_glass::capsule(ui, r, resp.id.with(icon), active); } else { ui.painter().rect_filled(r, 8.0, bg); }
++    let col = if crate::royal_glass::enabled() { crate::royal_glass::ink() } else if active { theme::text_on(bg) } else { tint };
+     let icon_sz = (height * 0.44).clamp(13.0, 20.0);
+     let icon_r = Rect::from_center_size(
+         Pos2::new(r.center().x, r.min.y + height * 0.34),
+         Vec2::splat(icon_sz),
+     );
+-    rustudio_engine::ti::paint(ui.painter(), icon_r, icon, col);
+-    let lbl_col = if active {
++    crate::royal_glass::paint_icon(ui.painter(), icon_r, icon, col);
++    let lbl_col = if crate::royal_glass::enabled() { crate::royal_glass::ink() } else if active {
+         theme::text_on(bg)
+     } else {
+         glass_text(225)
+@@ -2121,10 +2125,12 @@ fn portrait_dock_tab(
+     };
+     let rounding = 9.0;
+     let p = ui.painter();
+-    if bg != Color32::TRANSPARENT {
++    if crate::royal_glass::enabled() {
++        crate::royal_glass::capsule(ui, r, resp.id.with(icon), active);
++    } else if bg != Color32::TRANSPARENT {
+         p.rect_filled(r, rounding, bg);
+     }
+-    if active {
++    if active && !crate::royal_glass::enabled() {
+         p.rect_stroke(
+             r,
+             rounding,
+@@ -2132,14 +2138,14 @@ fn portrait_dock_tab(
+             egui::StrokeKind::Inside,
+         );
+     }
+-    let icon_col = if active { theme::text_on(bg) } else { tint.gamma_multiply(0.92) };
++    let icon_col = if crate::royal_glass::enabled() { crate::royal_glass::ink() } else if active { theme::text_on(bg) } else { tint.gamma_multiply(0.92) };
+     let icon_sz = (height * 0.45).clamp(13.5, 17.5);
+     let icon_r = Rect::from_center_size(
+         Pos2::new(r.center().x, r.min.y + height * 0.34),
+         Vec2::splat(icon_sz),
+     );
+-    rustudio_engine::ti::paint(p, icon_r, icon, icon_col);
+-    let lbl_col = if active {
++    crate::royal_glass::paint_icon(p, icon_r, icon, icon_col);
++    let lbl_col = if crate::royal_glass::enabled() { crate::royal_glass::ink() } else if active {
+         theme::text_on(bg)
+     } else {
+         glass_text(185)
+@@ -4380,6 +4386,7 @@ impl Editor {
+             .frame(Frame::new().fill(theme::bg()))
+             .show(ui, |ui| {
+                 if ai_only && !ai_visual {
++                    crate::royal_glass::sleep(ui.ctx());
+                     self.game.viewport_rect = ui.available_rect_before_wrap();
+                     ui.vertical_centered(|ui| {
+                         ui.add_space((ui.available_height() * 0.26).max(12.0));
+@@ -4400,6 +4407,7 @@ impl Editor {
+                     return;
+                 }
+                 if (browser_occludes_viewport || scripts_occludes_viewport) && !ai_visual {
++                    crate::royal_glass::sleep(ui.ctx());
+                     // Fullscreen/IME-expanded opaque Browser or Script Editor
+                     // covers the entire visible viewport; skip 3D scene
+                     // rendering behind it to avoid GPU/RAM contention and
+@@ -4407,6 +4415,8 @@ impl Editor {
+                     self.game.viewport_rect = ui.available_rect_before_wrap();
+                     return;
+                 }
++                let tidal_rect = ui.available_rect_before_wrap();
++                let tidal_painter = ui.painter_at(tidal_rect);
+                 if self.game.is_multi_window() {
+                     if let Some(idx) = self.game.focused_play_client() {
+                         let client_rect = ui.available_rect_before_wrap();
+@@ -4427,6 +4437,7 @@ impl Editor {
+                         if client_screen.is_positive() {
+                             self.game.viewport_rect = client_screen;
+                         }
++                        if !ai_visual && !self.mobile_ui.customize_mode { crate::royal_glass::viewport(ui.ctx(), &tidal_painter, tidal_rect, self.game.doc.id, playing, self.place_loading() || self.game.is_play_starting()); }
+                         return;
+                     }
+                 }
+@@ -4437,6 +4448,11 @@ impl Editor {
+                     self.mcp.ai_camera = Some(std::mem::replace(&mut self.game.cam, user_cam));
+                 } else {
+                     self.viewport_ui(ui);
++                    if !ai_visual && !self.mobile_ui.customize_mode {
++                        let pending = self.place_loading() || self.game.is_play_starting()
++                            || self.game.renderer.as_ref().is_some_and(|r| r.texture_id.is_none());
++                        crate::royal_glass::viewport(ui.ctx(), &tidal_painter, tidal_rect, self.game.doc.id, playing, pending);
++                    }
+                 }
+             });
+         self.hud.status_drawn = true;
+diff --git a/src/royal_glass.rs b/src/royal_glass.rs
+new file mode 100644
+index 0000000..e1d7265
+--- /dev/null
++++ b/src/royal_glass.rs
+@@ -0,0 +1,253 @@
++//! RuReseruas mobile-only decoration. No render targets, blur, or background jobs.
++use egui::{Color32, Context, FontId, Id, Pos2, Rect, Shape, Stroke};
++use std::time::Duration;
++
++pub fn enabled() -> bool { cfg!(target_os = "android") }
++pub fn animated() -> bool {
++    enabled() && !rustudio_core::rustudio_settings::royal_potato_mode()
++}
++pub fn ink() -> Color32 { Color32::from_white_alpha(191) }
++
++#[derive(Clone, Copy)]
++struct Pulse { from: f32, target: f32, start: f64 }
++pub fn capsule(ui: &egui::Ui, rect: Rect, id: Id, active: bool) {
++    let p = ui.painter();
++    let radius = rect.height().min(rect.width()) * 0.5;
++    p.rect_filled(rect, radius, Color32::from_black_alpha(204));
++    if active {
++        // Static highlight, not a blur or an additional render pass.
++        p.rect_filled(Rect::from_min_max(rect.min + egui::vec2(2., 2.),
++            egui::pos2(rect.max.x - 2., rect.center().y)), radius.min(8.), Color32::from_white_alpha(17));
++    }
++    let r = rect.shrink(1.5);
++    if !r.is_positive() { return; }
++    p.rect_stroke(r, radius, Stroke::new(1.5, Color32::from_gray(82)), egui::StrokeKind::Inside);
++    let target = if active { 1. } else { 0. };
++    let now = ui.input(|i| i.time);
++    let key = id.with("royal-pulse");
++    let mut s = ui.ctx().data_mut(|d| d.get_temp::<Pulse>(key)).unwrap_or(Pulse {
++        from: 0., target, start: now,
++    });
++    let value = |s: Pulse| {
++        let elapsed = ((now - s.start) * 15.).floor() / 15.;
++        let t = (elapsed / 1.4).clamp(0., 1.) as f32;
++        s.from + (s.target - s.from) * t
++    };
++    if s.target != target {
++        s = Pulse { from: value(s), target, start: now };
++    }
++    let progress = if animated() { value(s) } else { target };
++    ui.ctx().data_mut(|d| d.insert_temp(key, s));
++    if animated() && (progress - target).abs() > 0.001 {
++        ui.ctx().request_repaint_after(Duration::from_millis(67));
++    }
++    if progress <= 0. { return; }
++    // Trace both halves from bottom center, round the ends and meet at top center.
++    // Inactive tabs run the exact same path in reverse.
++    let rad = r.height().min(r.width()) * 0.5;
++    let half_straight = (r.width() * 0.5 - rad).max(0.);
++    let length = 2. * half_straight + std::f32::consts::PI * rad;
++    for sign in [-1., 1.] {
++        let mut points = Vec::with_capacity(33);
++        for i in 0..=32 {
++            let d = length * progress * i as f32 / 32.;
++            let (x, y) = if d <= half_straight {
++                (d, rad)
++            } else if d <= half_straight + std::f32::consts::PI * rad {
++                let theta = (d - half_straight) / rad.max(0.01);
++                (half_straight + rad * theta.sin(), rad * theta.cos())
++            } else {
++                ((length - d).max(0.), -rad)
++            };
++            points.push(r.center() + egui::vec2(sign * x, y));
++        }
++        p.add(Shape::line(points, Stroke::new(2.2, Color32::WHITE)));
++    }
++}
++
++#[derive(Clone, Copy)]
++struct Tide { started: f64, reveal: Option<f64>, doc: u64, playing: bool, sleeping: bool }
++fn key() -> Id { Id::new("rureseruas-tidal-state") }
++pub fn sleep(ctx: &Context) {
++    ctx.data_mut(|d| d.remove::<Tide>(key()));
++}
++fn state(ctx: &Context, now: f64, doc: u64, playing: bool) -> Tide {
++    ctx.data_mut(|d| d.get_temp::<Tide>(key())).unwrap_or(Tide {
++        started: now, reveal: None, doc, playing, sleeping: true,
++    })
++}
++
++// Hand-authored ASCII letter masks: the same indexed wave particles form these
++// points and then return to their diagonal flow. No raster wordmark.
++const LETTERS: [[u8; 7]; 8] = [
++    [30,17,17,30,20,18,17], // R
++    [0,0,14,17,31,16,14], // e
++    [0,0,15,16,14,1,30], // s
++    [0,0,14,17,31,16,14], // e
++    [0,0,22,25,16,16,16], // r
++    [0,0,17,17,17,19,13], // u
++    [0,0,14,1,15,17,15], // a
++    [0,0,15,16,14,1,30], // s
++];
++fn targets() -> Vec<(f32, f32)> {
++    let mut out = Vec::new();
++    for (letter, rows) in LETTERS.iter().enumerate() {
++        for (y, bits) in rows.iter().enumerate() {
++            for x in 0..5 {
++                if *bits & (1 << (4 - x)) != 0 {
++                    out.push(((letter * 6 + x) as f32 - 23., y as f32 - 3.));
++                }
++            }
++        }
++    }
++    out
++}
++fn smooth(t: f32) -> f32 { let t = t.clamp(0.,1.); t*t*(3.-2.*t) }
++
++fn wave(p: &egui::Painter, r: Rect, elapsed: f32, reveal: Option<f32>) {
++    if !r.is_positive() { return; }
++    let p = p.with_clip_rect(r);
++    let t = (elapsed * 15.).floor() / 15.;
++    let reveal = reveal.map(|v| smooth(((v*15.).floor()/15.) / 0.85));
++    let edge = |y: f32| {
++        let f = reveal.unwrap_or(0.);
++        let bend = ((y-r.top())*0.045 + f*5.).sin() * 18. * (std::f32::consts::PI*f).sin();
++        let open = f*(r.width()*0.5 + 24.);
++        (r.center().x-open+bend, r.center().x+open-bend)
++    };
++    if reveal.is_none() {
++        p.rect_filled(r, 0., Color32::from_gray(8));
++    } else {
++        let n = (r.height()/12.).ceil() as usize;
++        for row in 0..n {
++            let y = r.top()+row as f32*12.;
++            let (l, rr) = edge(y);
++            if l > r.left() {
++                p.rect_filled(Rect::from_min_max(egui::pos2(r.left(),y),egui::pos2(l.min(r.right()),(y+12.).min(r.bottom()))),0.,Color32::from_gray(8));
++            }
++            if rr < r.right() {
++                p.rect_filled(Rect::from_min_max(egui::pos2(rr.max(r.left()),y),egui::pos2(r.right(),(y+12.).min(r.bottom()))),0.,Color32::from_gray(8));
++            }
++        }
++    }
++    let points = targets();
++    let scale = (r.width()/52.).min(r.height()/13.).clamp(2.,12.);
++    let cols = if r.width() >= r.height() { 32 } else { 22 };
++    let rows = 384 / cols;
++    let phase = t.rem_euclid(7.);
++    let form = if reveal.is_none() { smooth((phase-1.3)/1.5)*smooth((5.8-phase)/1.5) } else { 0. };
++    let glyphs = ["@", "#", "O", "+", ":", "."];
++    for i in 0..cols*rows {
++        // Every particle has a stable glyph and a deterministic position. Moving
++        // targets do not allocate new particles or paint a text overlay.
++        let x = r.left()+((i%cols) as f32/cols as f32*r.width()-t*32.).rem_euclid(r.width());
++        let y = r.top()+((i/cols) as f32/rows as f32*r.height()+t*23.).rem_euclid(r.height());
++        let a = ((x-y)*0.065+t*1.8).sin()*0.5+0.5;
++        let mut pos = egui::pos2(x,y);
++        let mut alpha = 32. + 180.*a*a*a;
++        if let Some(&(tx,ty)) = points.get(i) {
++            pos = pos.lerp(r.center()+egui::vec2(tx*scale, ty*scale+(t*3.+tx*0.15).sin()*0.9), form);
++            alpha = alpha*(1.-form)+255.*form;
++        } else { alpha *= 1.-0.8*form; }
++        if reveal.is_some() {
++            let (l, rr) = edge(pos.y);
++            if pos.x > l && pos.x < rr { continue; }
++            let dist = (pos.x-l).abs().min((pos.x-rr).abs());
++            alpha *= (1.-dist/70.).clamp(0.,1.);
++        }
++        if alpha < 20. { continue; }
++        p.text(pos, egui::Align2::CENTER_CENTER, glyphs[i%6],FontId::monospace((scale*1.25).clamp(6.,13.)),Color32::from_white_alpha(alpha as u8));
++    }
++}
++pub fn loading(ctx: &Context, p: &egui::Painter, r: Rect, doc: u64, playing: bool) {
++    if !animated() { return; }
++    let now = ctx.input(|i| i.time);
++    let mut s = state(ctx, now, doc, playing);
++    if s.reveal.is_some() || s.sleeping { s.started = now; }
++    s.reveal = None; s.sleeping = false; s.doc = doc; s.playing = playing;
++    ctx.data_mut(|d| d.insert_temp(key(),s));
++    wave(p,r,(now-s.started) as f32,None);
++    ctx.request_repaint_after(Duration::from_millis(67));
++}
++pub fn viewport(ctx: &Context, p: &egui::Painter, r: Rect, doc: u64, playing: bool, pending: bool) {
++    if !animated() { sleep(ctx); return; }
++    if pending { loading(ctx,p,r,doc,playing); return; }
++    let now = ctx.input(|i| i.time);
++    let mut s = state(ctx,now,doc,playing);
++    if s.sleeping || s.doc != doc || s.playing != playing || s.reveal.is_none() {
++        s.reveal = Some(now); s.sleeping = false; s.doc=doc; s.playing=playing;
++    }
++    ctx.data_mut(|d| d.insert_temp(key(),s));
++    let elapsed = (now-s.reveal.unwrap_or(now)) as f32;
++    if elapsed >= 0.85 { return; }
++    wave(p,r,(now-s.started) as f32,Some(elapsed));
++    ctx.request_repaint_after(Duration::from_millis(67));
++}
++
++#[cfg(test)]
++mod tests {
++    #[test]
++    fn logo_fits_particle_pool() {
++        let p = super::targets();
++        assert!(p.len() > 80 && p.len() < 384);
++        assert!(p.iter().all(|(x,y)| x.abs() <= 24. && y.abs() <= 3.));
++    }
++}
++
++pub fn palette(p: &mut rustudio_engine::theme::UiThemePalette) {
++    if !enabled() { return; }
++    use rustudio_engine::theme::Appearance;
++    p.appearance = Appearance::Dark;
++    p.bg = Color32::from_gray(12);
++    p.panel = Color32::from_gray(16);
++    p.panel_alt = Color32::from_gray(31);
++    p.panel_dark = Color32::from_gray(19);
++    p.menu_bar = Color32::from_gray(10);
++    p.active_tab = Color32::from_gray(48);
++    p.divider = Color32::from_gray(62);
++    p.text = Color32::from_gray(191);
++    p.text_dim = Color32::from_gray(145);
++    p.accent = Color32::from_gray(105);
++    p.select_bg = Color32::from_gray(65);
++    p.hover_bg = Color32::from_gray(41);
++    p.faint_bg = Color32::from_gray(24);
++    p.corner_radius_window = 18;
++    p.corner_radius_widget = 12;
++}
++
++// SVG polyline icons are compiled to simple vector strokes once. Less memory
++// than an icon atlas, with no separate SVG parser/renderer dependency.
++const SVG: &str = include_str!("../assets/royal-icons.svg");
++type Paths = std::collections::HashMap<&'static str, Vec<Vec<Pos2>>>;
++fn svg_paths() -> &'static Paths {
++    static PATHS: std::sync::OnceLock<Paths> = std::sync::OnceLock::new();
++    PATHS.get_or_init(|| {
++        let mut map = Paths::new();
++        let mut icon = "";
++        for line in SVG.lines().map(str::trim) {
++            if let Some(v) = line.strip_prefix("<g id=\"") {
++                icon = v.split('"').next().unwrap_or("");
++            } else if let Some(v) = line.strip_prefix("<polyline points=\"") {
++                let points = v.split('"').next().unwrap_or("").split_whitespace().filter_map(|xy| {
++                    let (x,y)=xy.split_once(',')?;
++                    Some(egui::pos2(x.parse::<f32>().ok()?,y.parse::<f32>().ok()?))
++                }).collect::<Vec<_>>();
++                if points.len()>1 { map.entry(icon).or_default().push(points); }
++            }
++        }
++        map
++    })
++}
++pub fn paint_icon(p: &egui::Painter, rect: Rect, name: &str, color: Color32) {
++    if enabled() {
++        if let Some(paths) = svg_paths().get(name) {
++            let sz=rect.width().min(rect.height());
++            for path in paths {
++                let points=path.iter().map(|pt| rect.center()+egui::vec2(pt.x-12.,pt.y-12.)*(sz/24.)).collect();
++                p.add(Shape::line(points,Stroke::new((sz/12.).max(1.), color)));
++            }
++            return;
++        }
++    }
++    rustudio_engine::ti::paint(p,rect,name,color);
++}
+diff --git a/src/start_page.rs b/src/start_page.rs
+index dca7ed5..47bf459 100644
+--- a/src/start_page.rs
++++ b/src/start_page.rs
+@@ -1202,6 +1202,11 @@ impl Editor {
+         let elapsed = o.started.elapsed().as_secs_f32();
+         let parsing = self.start.opened.is_some() || self.start.opened_custom.is_some();
+         o.painted = true;
++        if crate::royal_glass::animated() {
++            let screen = ctx.content_rect();
++            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("royal-start-tide")));
++            crate::royal_glass::loading(ctx, &painter, screen, self.game.doc.id, false);
++        }
+         let icon = (universe_id != 0).then(|| self.start.icons.get(&universe_id)).flatten().cloned();
+         let modal_w = (ctx.content_rect().width() - 48.0).clamp(240.0, 360.0);
+         egui::Modal::new(egui::Id::new("start_opening_modal"))
+diff --git a/tools/android/build-apk.sh b/tools/android/build-apk.sh
+index 3362667..a1544a9 100755
+--- a/tools/android/build-apk.sh
++++ b/tools/android/build-apk.sh
+@@ -5,7 +5,7 @@
+ #   tools/android/build-apk.sh                 # arm64-v8a release APK (real devices)
+ #   tools/android/build-apk.sh --arm32         # armeabi-v7a 32-bit ARM release APK
+ #   tools/android/build-apk.sh --x86_64        # x86_64 APK (defaults to fast `agent` profile locally; pass --release for LTO)
+-#   tools/android/build-apk.sh --universal     # arm64-v8a + x86_64 APK
++#   tools/android/build-apk.sh --universal     # armeabi-v7a + arm64-v8a APK
+ #   tools/android/build-apk.sh --profile agent # faster incremental build profile
+ #   tools/android/build-apk.sh --release       # force release-android LTO profile
+ 
+@@ -36,7 +36,7 @@ while [ "$#" -gt 0 ]; do
+             OUT_SUFFIX="x86_64"
+             ;;
+         --universal)
+-            ABIS=("arm64-v8a" "x86_64")
++            ABIS=("armeabi-v7a" "arm64-v8a")
+             OUT_SUFFIX="universal"
+             ;;
+         --profile)
