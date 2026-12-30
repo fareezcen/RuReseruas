@@ -22,11 +22,13 @@ jobs:
         id: apply
         run: |
           set -euo pipefail
-          if git apply --reverse --check bootstrap/overmind.patch 2>/dev/null; then
+          if git apply --exclude=README.md --reverse --check bootstrap/overmind.patch 2>/dev/null; then
             echo "Overmind already applied."
           else
-            git apply --check bootstrap/overmind.patch
-            git apply bootstrap/overmind.patch
+            git apply --exclude=README.md --check bootstrap/overmind.patch
+            git apply --exclude=README.md bootstrap/overmind.patch
+            # Preserve fork's newer README; record the preview notes separately.
+            awk '/^diff --git a\/README.md/{capture=1;next} /^diff --git /{capture=0} capture && /^\+[^+]/{print substr($0,2)} capture && /^\+$/{print ""}' bootstrap/overmind.patch > docs/RURESERUAS-OVERMIND.md
             git add -A
             git diff --cached --check
             bash -n tools/android/build-apk.sh
