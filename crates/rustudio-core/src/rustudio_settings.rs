@@ -1950,6 +1950,52 @@ pub fn set_royal_potato_mode(enabled: bool) {
     flush();
 }
 
+/// User-facing Android power profile. Existing AI Only settings migrate naturally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PhantomProfile { Potato, Balanced, Overdrive, Phantom }
+impl PhantomProfile {
+    pub const ALL: [Self; 4] = [Self::Potato, Self::Balanced, Self::Overdrive, Self::Phantom];
+    pub fn label(self) -> &'static str {
+        match self { Self::Potato => "Potato", Self::Balanced => "Balanced", Self::Overdrive => "Overdrive", Self::Phantom => "Phantom" }
+    }
+    /// Estimated FPS ceilings; never raise a lower user or thermal cap.
+    pub fn fps_cap(self, busy: bool, low_ram: bool) -> Option<f32> {
+        match (self, busy, low_ram) {
+            (Self::Potato, true, _) => Some(crate::mech::PHANTOM_POTATO_FPS),
+            (Self::Potato, false, _) => Some(15.),
+            (Self::Balanced, true, true) => Some(45.),
+            (Self::Balanced, true, false) => Some(60.),
+            (Self::Balanced, false, _) => Some(30.),
+            (Self::Overdrive, true, _) => None,
+            (Self::Overdrive, false, _) => Some(45.),
+            (Self::Phantom, true, _) => Some(30.),
+            (Self::Phantom, false, _) => Some(15.),
+        }
+    }
+}
+pub fn phantom_profile() -> PhantomProfile {
+    if !cfg!(target_os = "android") { return PhantomProfile::Balanced; }
+    if ai_only_mode() { return PhantomProfile::Phantom; }
+    match saved("rureseruas_profile").as_ref().and_then(Value::as_str) {
+        Some("Potato") => PhantomProfile::Potato,
+        Some("Overdrive") => PhantomProfile::Overdrive,
+        _ => PhantomProfile::Balanced,
+    }
+}
+pub fn set_phantom_profile(profile: PhantomProfile) {
+    set("rureseruas_profile", Some(Value::String(profile.label().into())));
+    set("rureseruas_ai_only", (profile == PhantomProfile::Phantom).then_some(Value::Bool(true)));
+    flush();
+}
+static PHANTOM_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub fn set_phantom_busy(busy: bool) {
+    PHANTOM_BUSY.store(busy, std::sync::atomic::Ordering::Relaxed);
+}
+pub fn phantom_frame_cap(low_ram: bool) -> Option<f32> {
+    if !cfg!(target_os = "android") { return None; }
+    phantom_profile().fps_cap(PHANTOM_BUSY.load(std::sync::atomic::Ordering::Relaxed), low_ram)
+}
+
 pub fn bool_default(key: &str) -> bool {
     if key == "live_data" {
         return cfg!(target_arch = "wasm32");

@@ -4388,22 +4388,7 @@ impl Editor {
                 if ai_only && !ai_visual {
                     crate::royal_glass::sleep(ui.ctx());
                     self.game.viewport_rect = ui.available_rect_before_wrap();
-                    ui.vertical_centered(|ui| {
-                        ui.add_space((ui.available_height() * 0.26).max(12.0));
-                        egui::Frame::new()
-                            .fill(egui::Color32::from_rgba_unmultiplied(20, 20, 20, 204))
-                            .corner_radius(egui::CornerRadius::same(24))
-                            .inner_margin(egui::Margin::same(14))
-                            .show(ui, |ui| {
-                                ui.label(egui::RichText::new("RuReseruas · AI Only").size(22.0).strong().color(egui::Color32::WHITE));
-                                ui.label(egui::RichText::new("Viewport sleeping · MCP stays available").color(egui::Color32::LIGHT_GRAY));
-                                ui.label(egui::RichText::new(format!("{} active MCP client(s)", self.mcp.clients().len())).color(egui::Color32::LIGHT_GRAY));
-                                if ui.add(egui::Button::new("Resume 3D preview").corner_radius(20.0)).clicked() {
-                                    rustudio_core::rustudio_settings::set_ai_only_mode(false);
-                                    ui.ctx().request_repaint();
-                                }
-                            });
-                    });
+                    crate::phantom::workspace(self, ui);
                     return;
                 }
                 if (browser_occludes_viewport || scripts_occludes_viewport) && !ai_visual {

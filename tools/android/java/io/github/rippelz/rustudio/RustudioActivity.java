@@ -92,6 +92,8 @@ public class RustudioActivity extends NativeActivity {
     private static final int REQ_FOLDER_DIALOG = 41002;
     private static final int REQ_SAVE_DIALOG = 41003;
     private static final int REQ_MICROPHONE = 41004;
+    private static final int REQ_PHANTOM_MUSIC = 41005;
+    private final PhantomMusic phantomMusic = new PhantomMusic();
     // How a staged export ended: ExportOutcome::from_native (export_outcome.rs).
     private static final int EXPORT_WRITTEN = 0;
     private static final int EXPORT_FAILED = 2;
@@ -972,6 +974,7 @@ public class RustudioActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        phantomMusic.release();
         browserPanel.destroy();
         playDiscovery.browse(this, false);
         playDiscovery.request(this, 0, "", "");
@@ -1006,6 +1009,129 @@ public class RustudioActivity extends NativeActivity {
         }
     }
 
+    // Local audio is user-selected through SAF, never fetched from a network.
+    public void pickPhantomMusic() {
+        runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("audio/*");
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivityForResult(intent, REQ_PHANTOM_MUSIC);
+            } catch (Exception e) { phantomMusic.status = "Audio picker unavailable"; }
+        });
+    }
+    public void togglePhantomMusic() { runOnUiThread(() -> phantomMusic.toggle()); }
+    public void stopPhantomMusic() { runOnUiThread(() -> phantomMusic.release()); }
+    public void setPhantomMusicVolume(int percent) {
+        runOnUiThread(() -> phantomMusic.setVolume(percent));
+    }
+    public String getPhantomMusicStatus() { return phantomMusic.status; }
+
+    private final class PhantomMusic {
+        private android.media.MediaPlayer player;
+        private boolean prepared = false;
+        private boolean visible = false;
+        private boolean hasFocus = false;
+        private int volume = 35;
+        private String name = "";
+        private volatile String status = "No soundtrack selected";
+        private final android.media.AudioManager.OnAudioFocusChangeListener focus = change -> {
+            if (change <= 0) runOnUiThread(this::pause);
+        };
+        private android.media.AudioManager manager() {
+            return (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        }
+        private void abandonFocus() {
+            if (!hasFocus) return;
+            hasFocus = false;
+            android.media.AudioManager am = manager();
+            if (am != null) am.abandonAudioFocus(focus);
+        }
+        private void open(Uri uri) {
+            release();
+            try {
+                name = queryDisplayName(uri);
+                if (name == null || name.isEmpty()) name = "Local audio";
+                android.media.MediaPlayer p = new android.media.MediaPlayer();
+                player = p;
+                p.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build());
+                p.setDataSource(RustudioActivity.this, uri);
+                p.setLooping(true);
+                p.setVolume(volume / 100f, volume / 100f);
+                p.setOnPreparedListener(ready -> {
+                    if (player != ready) return;
+                    prepared = true;
+                    status = "Ready: " + name;
+                    // Opening the document picker is an explicit user action.
+                    // Never begin playback while another app is visible.
+                    if (visible) play();
+                });
+                p.setOnErrorListener((failed, what, extra) -> {
+                    if (player == failed) {
+                        release();
+                        status = "Unsupported audio or playback error";
+                    }
+                    return true;
+                });
+                status = "Loading audio";
+                p.prepareAsync();
+            } catch (Exception e) {
+                release();
+                status = "Could not open this audio";
+            }
+        }
+        private void play() {
+            if (!visible || !prepared || player == null) return;
+            android.media.AudioManager am = manager();
+            if (am == null || am.requestAudioFocus(focus,
+                    android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.AUDIOFOCUS_GAIN) != android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                status = "Audio focus unavailable";
+                return;
+            }
+            hasFocus = true;
+            try {
+                player.start();
+                status = "Playing: " + name;
+            } catch (Exception e) {
+                abandonFocus();
+                status = "Playback failed";
+            }
+        }
+        private void toggle() {
+            if (player == null || !prepared) return;
+            try {
+                if (player.isPlaying()) pause(); else play();
+            } catch (Exception ignored) { pause(); }
+        }
+        private void pause() {
+            if (player != null && prepared) {
+                try { if (player.isPlaying()) player.pause(); } catch (Exception ignored) {}
+                status = "Paused: " + name;
+            }
+            abandonFocus();
+        }
+        private void setVolume(int percent) {
+            volume = Math.max(0, Math.min(100, percent));
+            if (player != null) {
+                try { player.setVolume(volume / 100f, volume / 100f); } catch (Exception ignored) {}
+            }
+        }
+        private void release() {
+            abandonFocus();
+            android.media.MediaPlayer old = player;
+            player = null;
+            prepared = false;
+            if (old != null) {
+                try { old.release(); } catch (Exception ignored) {}
+            }
+            status = "No soundtrack selected";
+        }
+    }
+
     private void stopKeepAliveService() {
         try {
             stopService(new Intent(this, KeepAliveService.class));
@@ -1020,6 +1146,7 @@ public class RustudioActivity extends NativeActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        phantomMusic.visible = true;
         if (!imeDesired && lastImeHeightDp <= 10.0f) {
             applyImmersiveMode();
         }
@@ -1029,6 +1156,8 @@ public class RustudioActivity extends NativeActivity {
 
     @Override
     protected void onPause() {
+        phantomMusic.visible = false;
+        phantomMusic.pause();
         browserPanel.onPause();
         releaseHardwareMouseCapture(false);
         super.onPause();
@@ -2365,6 +2494,12 @@ public class RustudioActivity extends NativeActivity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_PHANTOM_MUSIC) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                phantomMusic.open(data.getData());
+            }
+            return;
+        }
         if (requestCode == REQ_SAVE_DIALOG) {
             if (resultCode != RESULT_OK || data == null || data.getData() == null) {
                 finishFileDialog(null);

@@ -4284,6 +4284,15 @@ impl Game {
         let rustudio_auto = rs::performance_value("quality") == "automatic";
         let auto_level = self.automatic_quality.profile().level();
         let platform_cap = rustudio_render::quality::max_auto_level();
+        #[cfg(target_os = "android")]
+        if rs::phantom_profile() == rs::PhantomProfile::Potato {
+            let level = platform_cap.min(4).min(rustudio_core::thermal::quality_cap());
+            return rustudio_render::quality::QualitySelection {
+                profile: Some(rustudio_render::quality::Profile::at(level)),
+                observe_auto: false, auto_cap: level,
+            };
+        }
+
         if self.is_playing() {
             rustudio_render::quality::resolve_play_quality(
                 rustudio_engine::gui::share().saved_quality,

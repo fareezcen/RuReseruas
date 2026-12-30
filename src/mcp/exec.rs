@@ -96,6 +96,12 @@ impl DrawnViews {
 
 impl Editor {
     pub(crate) fn mcp_call(&mut self, ctx: &egui::Context, tool: &str, a: &J) -> Step {
+        #[cfg(target_os = "android")]
+        if self.app_suspended && rustudio_core::rustudio_settings::ai_only_mode()
+            && matches!(tool, "screenshot" | "frame_shot" | "shot_path" | "record_view" | "inspect_pixel" | "send_input")
+        {
+            return ToolResult::error("Phantom: Android surface is suspended. Editing and independent camera commands remain available, but bring RuReseruas into view for fresh screenshots or UI input.").into();
+        }
         let r: R<Step> = match tool {
             "bee_inspect" | "bee_open" | "bee_edit" | "bee_sample" | "bee_seek" | "bee_clip" =>
                 self.mcp_writable().and_then(|_| self.mcp_bee(tool, a)).map(|j| ToolResult::text(j.to_string()).into()),

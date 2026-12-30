@@ -723,11 +723,15 @@ impl Mcp {
         // Calls still queued or running get an answer.
         let pending = std::mem::take(&mut self.pending);
         for p in pending {
-            self.deliver_reply(p.reply, ToolResult::error("rustudio's MCP server was turned off"));
+            let result = ToolResult::error("rustudio's MCP server was turned off");
+            self.log_end(p.act, &result);
+            self.deliver_reply(p.reply, result);
         }
         let confirm = std::mem::take(&mut self.confirm);
-        for (job, _, _) in confirm {
-            self.deliver_reply(job.reply, ToolResult::error("rustudio's MCP server was turned off"));
+        for (job, act, _) in confirm {
+            let result = ToolResult::error("rustudio's MCP server was turned off");
+            self.log_end(act, &result);
+            self.deliver_reply(job.reply, result);
         }
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         {
@@ -741,6 +745,15 @@ impl Mcp {
             }
             self.session_json.clear();
         }
+    }
+
+    /// Explicit user emergency disconnect: do not silently re-enable MCP.
+    pub fn phantom_stop(&mut self) {
+        self.settings.enabled = false;
+        self.env_port = None;
+        self.allow_all = false;
+        self.stop_server();
+        self.save_settings();
     }
 
     /// Retries listening after an error (the panel's button, a port change).

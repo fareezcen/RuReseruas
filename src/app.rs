@@ -6534,6 +6534,10 @@ impl RustudioApp {
     /// the playtest, Team Create, and MCP server, which stay responsive behind
     /// other windows/apps.
     pub fn tick_between_frames(&mut self, now: Instant, hidden: bool) -> Option<Instant> {
+        #[cfg(target_os = "android")]
+        if hidden && self.ed.app_suspended && rustudio_core::rustudio_settings::ai_only_mode() {
+            self.phantom_background_maintenance(now);
+        }
         let plugins = self.tick_plugins_between_frames(now);
         let sim = if hidden { self.hidden_tick(now) } else { None };
         let mcp = if hidden { self.tick_mcp_between_frames(now) } else { None };
@@ -6560,6 +6564,30 @@ impl RustudioApp {
         Some(now + Duration::from_secs(60))
     }
 
+    #[cfg(target_os = "android")]
+    fn phantom_background_maintenance(&mut self, now: Instant) {
+        static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+        let due = LAST.lock().ok().is_some_and(|mut last| {
+            let due = last.is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_secs(30));
+            if due { *last = Some(now); }
+            due
+        });
+        if !due { return; }
+        rustudio_core::thermal::tick();
+        let pressure = rustudio_core::thermal::take_memory_trim_request();
+        if (pressure || rustudio_core::platform::low_memory())
+            && !self.ed.mcp.has_urgent_work() && !self.ed.game.is_playing()
+        {
+            // Only discard recomputable CPU caches: never clear the place, undo
+            // stack, live session, active GPU textures, or user's files.
+            self.ed.game.assets.trim_memory();
+            rustudio_core::assets::clear_mesh_triangles_cache();
+            rustudio_engine::gui::clear_measured_cache();
+            rustudio_engine::bytecode_cache::clear_memory();
+            rustudio_core::heap::trim_async();
+        }
+    }
+
     fn tick_mcp_between_frames(&mut self, now: Instant) -> Option<Instant> {
         if self.ed.place_loading() || !self.ed.mcp.is_background_active() {
             return None;
@@ -6568,14 +6596,16 @@ impl RustudioApp {
         let urgent = self.ed.mcp.has_urgent_work() || self.ed.mcp.has_work();
         let interval = if urgent {
             if self.ed.app_suspended {
-                std::time::Duration::from_millis(25)
+                std::time::Duration::from_millis(rustudio_core::mech::PHANTOM_BUSY_MCP_MS)
             } else {
                 HIDDEN_MCP_INTERVAL
             }
         } else {
-            std::time::Duration::from_millis(200)
+            std::time::Duration::from_millis(if rustudio_core::rustudio_settings::ai_only_mode() {
+                rustudio_core::mech::PHANTOM_IDLE_MCP_MS
+            } else { 200 })
         };
-        if !self.ed.app_suspended || urgent || now >= self.last_mcp_bg_tick + interval {
+        if !self.ed.app_suspended || now >= self.last_mcp_bg_tick + interval {
             self.last_mcp_bg_tick = now;
             self.ed.mcp_tick(&ctx);
             #[cfg(target_os = "android")]
@@ -6588,9 +6618,11 @@ impl RustudioApp {
             return has_work.then(|| now + HIDDEN_MCP_INTERVAL);
         }
         let next_interval = if has_work {
-            std::time::Duration::from_millis(25)
+            std::time::Duration::from_millis(rustudio_core::mech::PHANTOM_BUSY_MCP_MS)
         } else {
-            std::time::Duration::from_millis(200)
+            std::time::Duration::from_millis(if rustudio_core::rustudio_settings::ai_only_mode() {
+                rustudio_core::mech::PHANTOM_IDLE_MCP_MS
+            } else { 200 })
         };
         Some(self.last_mcp_bg_tick + next_interval)
     }
@@ -6608,7 +6640,7 @@ impl RustudioApp {
         {
             return None;
         }
-        if ed.game.play.is_some() {
+        if ed.game.play.is_some() || (rustudio_core::rustudio_settings::ai_only_mode() && ed.game.is_play_starting()) {
             Some(HIDDEN_PLAY_INTERVAL)
         } else {
             #[cfg(not(target_arch = "wasm32"))]
@@ -6645,6 +6677,8 @@ impl RustudioApp {
             let dt = wall.saturating_duration_since(ed.last_frame).as_secs_f32();
             ed.last_frame = wall;
             ed.game.poll_assets();
+            #[cfg(target_os = "android")]
+            if ed.game.is_play_starting() { ed.poll_play_start(); }
             ed.poll_pending_decal_replaces();
             ed.flush_output_changes();
             #[cfg(not(target_arch = "wasm32"))]
@@ -8245,7 +8279,20 @@ impl RustudioApp {
         #[cfg(target_os = "android")]
         {
             rustudio_core::thermal::tick();
+            let (now, input) = ctx.input(|i| (i.time, !i.events.is_empty() || i.pointer.any_down()));
+            let k = egui::Id::new("phantom-last-interaction");
+            let last = ctx.data_mut(|d| {
+                let previous = d.get_temp::<f64>(k);
+                if input || previous.is_none() { d.insert_temp(k, now); now }
+                else { previous.unwrap_or(now) }
+            });
+            let busy = ed.game.is_playing() || ed.game.is_play_starting() || ed.mcp.needs_visual_frame()
+                || now - last < rustudio_core::mech::PHANTOM_ACTIVITY_GRACE_S;
+            rustudio_core::rustudio_settings::set_phantom_busy(busy);
             let mut target_fps = rustudio_core::android_ffi::display_refresh_hz();
+            if let Some(cap) = rustudio_core::rustudio_settings::phantom_frame_cap(rustudio_render::gpu_caps::android_is_low_ram()) {
+                target_fps = target_fps.min(cap);
+            }
             if let rustudio_core::rustudio_settings::FpsLimit::Cap(cap) =
                 rustudio_core::rustudio_settings::fps_limit_mode()
             {

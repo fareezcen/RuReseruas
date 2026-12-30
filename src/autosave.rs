@@ -715,7 +715,7 @@ impl Editor {
 
     #[cfg(target_os = "android")]
     pub(crate) fn ai_idle_checkpoint(&mut self) -> bool {
-        if self.game.play.is_some() || self.place_loading() || self.live_session_open() {
+        if self.game.play.is_some() || self.game.is_play_starting() || self.place_loading() || self.live_session_open() {
             return false;
         }
         if !self.game.doc.dirty() {

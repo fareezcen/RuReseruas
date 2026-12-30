@@ -1106,6 +1106,10 @@ impl NativeLoop<'_> {
         };
         let (unlimited, cap_mhz) =
             apply_thermal_fps_cap(unlimited, cap_mhz, rustudio_core::thermal::fps_cap());
+        #[cfg(target_os = "android")]
+        let (unlimited, cap_mhz) = apply_thermal_fps_cap(unlimited, cap_mhz,
+            rustudio_core::rustudio_settings::phantom_frame_cap(rustudio_render::gpu_caps::android_is_low_ram()));
+
         let mailbox = eframe::egui_wgpu::winit::root_surface_uses_mailbox();
         let refresh = if self.wayland {
             crate::present_pacing::refresh_mhz().unwrap_or_else(|| self.refresh_mhz(event_loop))

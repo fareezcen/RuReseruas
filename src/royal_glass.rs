@@ -5,6 +5,7 @@ use std::time::Duration;
 pub fn enabled() -> bool { cfg!(target_os = "android") }
 pub fn animated() -> bool {
     enabled() && !rustudio_core::rustudio_settings::royal_potato_mode()
+        && rustudio_core::rustudio_settings::phantom_profile() != rustudio_core::rustudio_settings::PhantomProfile::Potato
 }
 pub fn ink() -> Color32 { Color32::from_white_alpha(191) }
 

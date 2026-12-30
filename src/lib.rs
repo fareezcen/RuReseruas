@@ -26,6 +26,7 @@ pub mod anim_editor;
 pub mod bee_animate;
 pub mod mobile_ui;
 mod royal_glass;
+mod phantom;
 pub mod virtual_keyboard;
 pub mod virtual_mouse;
 pub mod setup_screen;

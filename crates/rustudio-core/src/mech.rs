@@ -1891,3 +1891,9 @@ pub const MICROPHONE_LEASE_S: f64 = 1.0;
 pub const MICROPHONE_RETRY_S: f64 = 1.0;
 /// How often the open microphone is compared with the system's default one.
 pub const MICROPHONE_DEFAULT_CHECK_S: f64 = 2.0;
+
+/// RuReseruas mobile tuning: estimated, not a measured frame rate guarantee.
+pub const PHANTOM_POTATO_FPS: f32 = 30.0;
+pub const PHANTOM_IDLE_MCP_MS: u64 = 750;
+pub const PHANTOM_BUSY_MCP_MS: u64 = 25;
+pub const PHANTOM_ACTIVITY_GRACE_S: f64 = 2.0;

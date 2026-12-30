@@ -386,7 +386,7 @@ impl Editor {
             let mut want_close = false;
             let mut no_scroll_rects: Vec<Rect> = Vec::new();
             let mut body_top_y: Option<f32> = None;
-            let mut win = egui::Window::new("MCP Server")
+            let mut win = egui::Window::new(if cfg!(target_os = "android") { "Phantom · MCP" } else { "MCP Server" })
                 .id(egui::Id::new("mcp_panel"))
                 .order(egui::Order::Foreground)
                 .open(&mut open)
@@ -652,7 +652,9 @@ impl Editor {
             let selected = self.mcp.tab == tab;
             let (r, resp) = ui.allocate_exact_size(Vec2::new(tab_w, 42.0), Sense::click());
             let p = ui.painter();
-            if selected {
+            if crate::royal_glass::enabled() {
+                crate::royal_glass::capsule(ui, r.shrink2(Vec2::new(3., 4.)), resp.id, selected);
+            } else if selected {
                 p.rect_filled(r, 0.0, theme::active_tab());
                 let bar = Rect::from_min_size(Pos2::new(r.min.x, r.max.y - 3.0), Vec2::new(r.width(), 3.0));
                 p.rect_filled(bar, 0.0, STUDIO_BLUE);
@@ -744,6 +746,26 @@ impl Editor {
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         let forced = false;
 
+        #[cfg(target_os = "android")]
+        {
+            egui::Frame::new().fill(Color32::from_gray(12)).corner_radius(18.)
+                .stroke(Stroke::new(1.,theme::divider())).inner_margin(12.).show(ui, |ui| {
+                    section_heading(ui, "Performance profile");
+                    crate::phantom::profiles(ui);
+                    ui.separator();
+                    crate::phantom::status(self, ui);
+                    if ui.button("Move AI and Web to front of dock").clicked() {
+                        crate::phantom::ai_first_dock(self);
+                    }
+                    if self.mcp.wanted() && ui.add(egui::Button::new(RichText::new("Disconnect AI / cancel pending calls").color(Color32::LIGHT_RED))).clicked() {
+                        self.mcp.phantom_stop();
+                    }
+                });
+            ui.add_space(8.0);
+            crate::phantom::music(ui);
+            ui.add_space(12.0);
+            section_divider(ui);
+        }
         section_heading(ui, "Server");
         ui.add_space(8.0);
         setting_row(ui, narrow, "MCP Server", |ui| {

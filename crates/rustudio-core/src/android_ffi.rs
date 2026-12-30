@@ -670,6 +670,14 @@ pub fn low_memory() -> bool {
     call_bool("isLowMemory")
 }
 
+/// Phantom dashboard and opt-in local soundtrack. UI callbacks run in Java's main thread.
+pub fn phantom_keep_alive() -> bool { call_bool("isKeepAliveRunning") }
+pub fn phantom_music_pick() { call_void("pickPhantomMusic"); }
+pub fn phantom_music_toggle() { call_void("togglePhantomMusic"); }
+pub fn phantom_music_stop() { call_void("stopPhantomMusic"); }
+pub fn phantom_music_volume(volume: i32) { call_void_int("setPhantomMusicVolume", volume.clamp(0,100)); }
+pub fn phantom_music_status() -> String { call_string("getPhantomMusicStatus").unwrap_or_else(|| "No soundtrack".into()) }
+
 pub fn memory_stats_mb() -> Option<(u64, u64)> {
     let used = crate::platform::resident_bytes()? / (1024 * 1024);
     let avail_mb = call_int("getAvailableMemoryMb").max(0) as u64;
