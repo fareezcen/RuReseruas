@@ -1,0 +1,68 @@
+name: RuReseruas Android APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+            flag: --arm32
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+            flag: --arm64
+    steps:
+      - uses: actions/checkout@v5
+      - name: Require imported source
+        run: test -f Cargo.toml && test -f LICENSE
+      - uses: dtolnay/rust-toolchain@1.101.0
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: rureseruas-${{ matrix.abi }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK and NDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Build test APK
+        run: tools/android/build-apk.sh ${{ matrix.flag }}
+      - name: Verify APK package, ABI and signature
+        run: |
+          set -euo pipefail
+          apk=$(find target/android -maxdepth 1 -name '*-${{ matrix.abi }}.apk' -print -quit)
+          test -n "$apk"
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          "$sdk/build-tools/35.0.0/apksigner" verify "$apk"
+          "$sdk/build-tools/35.0.0/aapt2" dump badging "$apk" | grep -F "package: name='id.rureseruas.studio'"
+          python3 - "$apk" "${{ matrix.abi }}" <<'PY'
+          import sys, zipfile, struct
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None
+              assert 'classes.dex' in z.namelist()
+              assert 'assets/resources/api-dump.json' in z.namelist()
+              abi = sys.argv[2]
+              data = z.read(f'lib/{abi}/librustudio_android.so')
+              assert data[:4] == b'\x7fELF'
+              assert data[4] == (1 if abi == 'armeabi-v7a' else 2)
+              assert struct.unpack_from('<H', data, 18)[0] == (40 if abi == 'armeabi-v7a' else 183)
+          PY
+          mkdir -p dist
+          cp "$apk" "dist/RuReseruas-foundation-${{ matrix.abi }}-test.apk"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RuReseruas-${{ matrix.abi }}-test
+          path: dist/
