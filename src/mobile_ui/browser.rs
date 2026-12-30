@@ -175,7 +175,7 @@ impl Tab {
     }
 }
 
-pub(super) fn show(ui: &mut Ui) {
+pub(crate) fn show(ui: &mut Ui) {
     // Queue Home only when the tab is created. Reopening the drawer reuses the live page.
     let mut tab = ui
         .data_mut(|d| d.remove_temp::<Tab>(id()))
@@ -203,6 +203,8 @@ pub(super) fn show(ui: &mut Ui) {
                     ("Claude", "https://claude.ai/"),
                     ("Gemini", "https://gemini.google.com/"),
                     ("DeepSeek", "https://chat.deepseek.com/"),
+                    ("GitHub", "https://github.com/"),
+                    ("Creator Hub", "https://create.roblox.com/"),
                 ] {
                     if ui.add(egui::Button::new(name).corner_radius(16.0)).clicked() {
                         tab.command = url.to_owned();

@@ -93,6 +93,8 @@ public class RustudioActivity extends NativeActivity {
     private static final int REQ_SAVE_DIALOG = 41003;
     private static final int REQ_MICROPHONE = 41004;
     private static final int REQ_PHANTOM_MUSIC = 41005;
+    private static final int REQ_GENESIS_LANDSCAPE = 41006;
+    private static final int REQ_GENESIS_PORTRAIT = 41007;
     private final PhantomMusic phantomMusic = new PhantomMusic();
     // How a staged export ended: ExportOutcome::from_native (export_outcome.rs).
     private static final int EXPORT_WRITTEN = 0;
@@ -1007,6 +1009,55 @@ public class RustudioActivity extends NativeActivity {
             // mid-transition; never crash the editor over keep-alive setup.
             Log.w(TAG, "startKeepAliveService skipped", t);
         }
+    }
+
+    // Import a private, bounded-size static wallpaper from Android's system picker.
+    public void pickGenesisWallpaper(int orientation) {
+        runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/*");
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivityForResult(intent, orientation == 2 ? REQ_GENESIS_PORTRAIT : REQ_GENESIS_LANDSCAPE);
+            } catch (Exception e) {
+                Log.w(TAG, "Wallpaper picker unavailable", e);
+            }
+        });
+    }
+    private void importGenesisWallpaper(Uri uri, boolean portrait) {
+        backgroundExecutor.execute(() -> {
+            java.io.File tmp = null;
+            android.graphics.Bitmap bitmap = null;
+            try {
+                android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                    android.graphics.BitmapFactory.decodeStream(in, null, bounds);
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new java.io.IOException("Invalid wallpaper");
+                android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+                opts.inSampleSize = 1;
+                while (Math.max(bounds.outWidth, bounds.outHeight) / opts.inSampleSize > 1280) opts.inSampleSize *= 2;
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                    bitmap = android.graphics.BitmapFactory.decodeStream(in, null, opts);
+                }
+                if (bitmap == null) throw new java.io.IOException("Unable to decode wallpaper");
+                java.io.File dest = new java.io.File(getFilesDir(), portrait ? "genesis-portrait.jpg" : "genesis-landscape.jpg");
+                tmp = java.io.File.createTempFile("genesis-wallpaper-", ".jpg", getFilesDir());
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                    if (!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, out)) throw new java.io.IOException("Unable to encode wallpaper");
+                }
+                if (!tmp.renameTo(dest)) throw new java.io.IOException("Unable to save wallpaper");
+                runOnUiThread(() -> android.widget.Toast.makeText(this,"Wallpaper updated",android.widget.Toast.LENGTH_SHORT).show());
+            } catch (Exception | OutOfMemoryError e) {
+                Log.w(TAG,"Wallpaper import failed",e);
+                runOnUiThread(() -> android.widget.Toast.makeText(this,"Wallpaper import failed",android.widget.Toast.LENGTH_SHORT).show());
+            } finally {
+                if (bitmap != null) bitmap.recycle();
+                if (tmp != null) tmp.delete();
+            }
+        });
     }
 
     // Local audio is user-selected through SAF, never fetched from a network.
@@ -2494,6 +2545,12 @@ public class RustudioActivity extends NativeActivity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_GENESIS_LANDSCAPE || requestCode == REQ_GENESIS_PORTRAIT) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                importGenesisWallpaper(data.getData(), requestCode == REQ_GENESIS_PORTRAIT);
+            }
+            return;
+        }
         if (requestCode == REQ_PHANTOM_MUSIC) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 phantomMusic.open(data.getData());

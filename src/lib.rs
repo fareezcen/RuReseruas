@@ -1655,3 +1655,6 @@ pub(crate) fn drain_render_thread() {
         eprintln!("rustudio: a GPU worker was still busy at exit");
     }
 }
+
+#[cfg(target_os = "android")]
+mod genesis;

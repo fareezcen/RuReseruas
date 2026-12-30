@@ -225,14 +225,20 @@ impl Editor {
                 egui::Frame::new()
                     .fill(theme::panel_dark())
                     .stroke(egui::Stroke::new(1.0, theme::divider()))
-                    .corner_radius(8.0)
+                    .corner_radius(if cfg!(target_os = "android") { 20.0 } else { 8.0 })
                     .inner_margin(22.0),
             )
             .show(ctx, |ui| {
-                ui.set_width(400.0);
+                ui.set_width((ctx.content_rect().width()-64.).clamp(200.,400.));
                 ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
                 // The place.
                 ui.vertical_centered(|ui| {
+                    #[cfg(target_os = "android")]
+                    if !is_failed {
+                        let width = ui.available_width();
+                        crate::royal_glass::map_wave(ui,width,100.,self.game.doc.id);
+                    }
+                    if is_failed || !cfg!(target_os = "android") {
                     let size = egui::vec2(96.0, 96.0);
                     match &icon {
                         Some(t) => {
@@ -243,6 +249,7 @@ impl Editor {
                             ui.painter().rect_filled(r, 10.0, theme::panel_alt());
                             rustudio_engine::ti::paint(ui.painter(), r.shrink(28.0), "world", theme::text_dim());
                         }
+                    }
                     }
                     ui.add_space(14.0);
                     let title = if j.name.is_empty() { format!("Place {}", j.place) } else { j.name.clone() };

@@ -1931,8 +1931,13 @@ pub fn inactive(o: &Opt) -> Option<&'static str> {
 /// outside the repository, built-in plugins, invert camera Y, virtual mouse,
 /// natural scrolling, and debug logging start off; Roblox's CoreScripts start on).
 /// RuReseruas: opt-in mobile preview suspension. The document and MCP remain alive.
+static GENESIS_MINIMIZED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn set_genesis_minimized(value: bool) {
+    GENESIS_MINIMIZED.store(value, std::sync::atomic::Ordering::Relaxed);
+}
 pub fn ai_only_mode() -> bool {
-    cfg!(target_os = "android") && saved("rureseruas_ai_only").and_then(|v| v.as_bool()).unwrap_or(false)
+    cfg!(target_os = "android") && (GENESIS_MINIMIZED.load(std::sync::atomic::Ordering::Relaxed)
+        || saved("rureseruas_ai_only").and_then(|v| v.as_bool()).unwrap_or(false))
 }
 
 pub fn set_ai_only_mode(enabled: bool) {

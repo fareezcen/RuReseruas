@@ -1186,7 +1186,7 @@ impl RustudioApp {
             ed.show_start_page();
             let page = std::env::var("RUSTUDIO_START_PAGE").unwrap_or_default();
             ed.start.open_page(&page);
-            #[cfg(any(target_os = "android", target_os = "ios"))]
+            #[cfg(target_os = "ios")]
             if !forced && !rustudio_core::rustudio_settings::setup_done() {
                 #[cfg(target_os = "android")]
                 let is_test = rustudio_core::android_ffi::is_test_loop();
@@ -6952,6 +6952,13 @@ impl RustudioApp {
         ed.poll_export_outcomes();
         #[cfg(any(target_os = "android", target_os = "ios"))]
         if ed.poll_mobile_place_open() {
+            #[cfg(target_os = "android")]
+            {
+                let r = ui.available_rect_before_wrap();
+                crate::royal_glass::map_wave(ui,r.width(),(r.height()-32.).max(40.),ed.game.doc.id);
+                ui.label("Opening place…");
+            }
+            #[cfg(not(target_os = "android"))]
             ui.centered_and_justified(|ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -7222,6 +7229,20 @@ impl RustudioApp {
         if ed.setup_screen_ui(ui) {
             ed.virtual_mouse.show(&ctx, egui::Rect::NOTHING, true);
             ed.account_window(&ctx);
+            finish_mobile_ime_and_clipboard(&ctx);
+            self.finish_ui_watchdog();
+            return;
+        }
+        #[cfg(target_os = "android")]
+        if crate::genesis::shell(ed, ui, &ctx) {
+            ed.confirm_ui(&ctx);
+            ed.autosave_windows(&ctx);
+            ed.studio_settings_ui(&ctx);
+            ed.account_window(&ctx);
+            ed.cloud_windows(&ctx);
+            ed.mcp_windows(&ctx);
+            ed.mcp_tick(&ctx);
+            rustudio_core::rustudio_settings::tick();
             finish_mobile_ime_and_clipboard(&ctx);
             self.finish_ui_watchdog();
             return;

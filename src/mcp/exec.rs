@@ -1297,7 +1297,7 @@ impl Editor {
     fn mcp_set_camera(&mut self, a: &J) -> R<ToolResult> {
         let p: Vec<f32> = a.get("position").and_then(|p| p.as_array()).map(|v| v.iter().filter_map(|x| x.as_f64().map(|f| f as f32)).collect()).unwrap_or_default();
         let [x, y, z] = p[..] else { return Err("position: [x, y, z]".into()) };
-        let ai = rustudio_core::rustudio_settings::ai_only_mode() && !self.game.is_playing();
+        let ai = (cfg!(target_os = "android") || rustudio_core::rustudio_settings::ai_only_mode()) && !self.game.is_playing();
         let cam = if ai {
             self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone())
         } else {
@@ -1351,7 +1351,7 @@ impl Editor {
         let half = (hi - lo) * 0.5;
         let radius = half.length().max(1.0);
         let dist = (radius * 2.4 + 10.0).clamp(14.0, 900.0);
-        let camera = if rustudio_core::rustudio_settings::ai_only_mode() && !self.game.is_playing() {
+        let camera = if (cfg!(target_os = "android") || rustudio_core::rustudio_settings::ai_only_mode()) && !self.game.is_playing() {
             self.mcp.ai_camera.as_ref().unwrap_or(&self.game.cam)
         } else { &self.game.cam };
         let fov = camera.fov_deg.to_radians();
@@ -1434,7 +1434,7 @@ impl Editor {
     /// Puts the editor camera at `eye` looking at `at`.
     fn aim_camera(&mut self, eye: glam::Vec3, at: glam::Vec3) {
         let look = (at - eye).normalize_or(glam::Vec3::NEG_Z);
-        let ai = rustudio_core::rustudio_settings::ai_only_mode() && !self.game.is_playing();
+        let ai = (cfg!(target_os = "android") || rustudio_core::rustudio_settings::ai_only_mode()) && !self.game.is_playing();
         let cam = if ai {
             self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone())
         } else {

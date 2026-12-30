@@ -55,10 +55,12 @@ fn paint_logo_texture(p: &Painter, r: Rect, name: &'static str, tint: egui::Colo
 }
 
 pub fn logo(ui: &mut egui::Ui, size: f32) {
-    let festive = crate::christmas::is_active();
+    let festive = !cfg!(target_os = "android") && crate::christmas::is_active();
     let sense = if festive { Sense::click() } else { Sense::hover() };
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(size), sense);
-    paint_logo(ui.painter(), r);
+    if cfg!(target_os = "android") {
+        ui.painter().text(r.center(),egui::Align2::CENTER_CENTER,"R",egui::FontId::monospace(size*0.8),egui::Color32::WHITE);
+    } else {paint_logo(ui.painter(), r);}
     if festive {
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

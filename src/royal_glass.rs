@@ -105,7 +105,7 @@ fn targets() -> Vec<(f32, f32)> {
 }
 fn smooth(t: f32) -> f32 { let t = t.clamp(0.,1.); t*t*(3.-2.*t) }
 
-fn wave(p: &egui::Painter, r: Rect, elapsed: f32, reveal: Option<f32>) {
+fn wave(p: &egui::Painter, r: Rect, elapsed: f32, reveal: Option<f32>, genesis: bool) {
     if !r.is_positive() { return; }
     let p = p.with_clip_rect(r);
     let t = (elapsed * 15.).floor() / 15.;
@@ -131,8 +131,19 @@ fn wave(p: &egui::Painter, r: Rect, elapsed: f32, reveal: Option<f32>) {
             }
         }
     }
-    let points = targets();
-    let scale = (r.width()/52.).min(r.height()/13.).clamp(2.,12.);
+    let points = if genesis {
+        let mut out = Vec::new();
+        for (y,bits) in LETTERS[0].iter().enumerate() {
+            for x in 0..5 { if *bits & (1 << (4-x)) != 0 {
+                for dy in 0..2 { for dx in 0..2 {
+                    out.push(((x*2+dx) as f32-4.5,(y*2+dy) as f32-6.5));
+                }}
+            }}
+        }
+        out
+    } else { targets() };
+    let scale = if genesis { (r.width()/18.).min(r.height()/26.).clamp(5.,16.) }
+        else { (r.width()/52.).min(r.height()/13.).clamp(2.,12.) };
     let cols = if r.width() >= r.height() { 32 } else { 22 };
     let rows = 384 / cols;
     let phase = t.rem_euclid(7.);
@@ -167,7 +178,7 @@ pub fn loading(ctx: &Context, p: &egui::Painter, r: Rect, doc: u64, playing: boo
     if s.reveal.is_some() || s.sleeping { s.started = now; }
     s.reveal = None; s.sleeping = false; s.doc = doc; s.playing = playing;
     ctx.data_mut(|d| d.insert_temp(key(),s));
-    wave(p,r,(now-s.started) as f32,None);
+    wave(p,r,(now-s.started) as f32,None,false);
     ctx.request_repaint_after(Duration::from_millis(67));
 }
 pub fn viewport(ctx: &Context, p: &egui::Painter, r: Rect, doc: u64, playing: bool, pending: bool) {
@@ -181,7 +192,7 @@ pub fn viewport(ctx: &Context, p: &egui::Painter, r: Rect, doc: u64, playing: bo
     ctx.data_mut(|d| d.insert_temp(key(),s));
     let elapsed = (now-s.reveal.unwrap_or(now)) as f32;
     if elapsed >= 0.85 { return; }
-    wave(p,r,(now-s.started) as f32,Some(elapsed));
+    wave(p,r,(now-s.started) as f32,Some(elapsed),false);
     ctx.request_repaint_after(Duration::from_millis(67));
 }
 
@@ -251,4 +262,15 @@ pub fn paint_icon(p: &egui::Painter, rect: Rect, name: &str, color: Color32) {
         }
     }
     rustudio_engine::ti::paint(p,rect,name,color);
+}
+
+#[cfg(target_os = "android")]
+pub fn genesis_wave(p: &egui::Painter, r: Rect, elapsed: f32, reveal: Option<f32>) {
+    wave(p,r,elapsed,reveal,true);
+}
+#[cfg(target_os = "android")]
+pub fn map_wave(ui: &mut egui::Ui, width: f32, height: f32, doc: u64) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(width,height), egui::Sense::hover());
+    if animated() { loading(ui.ctx(),ui.painter(),r,doc,false); }
+    else { ui.painter().text(r.center(),egui::Align2::CENTER_CENTER,"Reseruas",FontId::monospace(20.),Color32::WHITE); }
 }

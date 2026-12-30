@@ -672,6 +672,7 @@ pub fn low_memory() -> bool {
 
 /// Phantom dashboard and opt-in local soundtrack. UI callbacks run in Java's main thread.
 pub fn phantom_keep_alive() -> bool { call_bool("isKeepAliveRunning") }
+pub fn genesis_pick_wallpaper(orientation: i32) { call_void_int("pickGenesisWallpaper", orientation); }
 pub fn phantom_music_pick() { call_void("pickPhantomMusic"); }
 pub fn phantom_music_toggle() { call_void("togglePhantomMusic"); }
 pub fn phantom_music_stop() { call_void("stopPhantomMusic"); }

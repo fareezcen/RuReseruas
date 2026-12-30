@@ -4426,13 +4426,21 @@ impl Editor {
                         return;
                     }
                 }
-                if ai_only && ai_visual && !playing {
+                if ai_visual && !playing && (ai_only || cfg!(target_os = "android")) {
                     let ai_cam = self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone()).clone();
                     let user_cam = std::mem::replace(&mut self.game.cam, ai_cam);
                     self.viewport_ui(ui);
                     self.mcp.ai_camera = Some(std::mem::replace(&mut self.game.cam, user_cam));
                 } else {
+                    #[cfg(target_os = "android")]
+                    let user_cam = self.mcp.genesis_pov.as_ref().and_then(|n|self.mcp.genesis_cameras.get(n)).cloned()
+                        .map(|cam|std::mem::replace(&mut self.game.cam,cam));
                     self.viewport_ui(ui);
+                    #[cfg(target_os = "android")]
+                    {
+                        crate::genesis::paint_presence(self,&tidal_painter,tidal_rect);
+                        if let Some(cam)=user_cam {self.game.cam=cam;}
+                    }
                     if !ai_visual && !self.mobile_ui.customize_mode {
                         let pending = self.place_loading() || self.game.is_play_starting()
                             || self.game.renderer.as_ref().is_some_and(|r| r.texture_id.is_none());
