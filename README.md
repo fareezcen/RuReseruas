@@ -8,7 +8,7 @@ An independent performance-first Android Roblox place editor derived from [rustu
 
 ## Development status
 
-Early foundation, not a tested APK release. The upstream editor, Roblox browser sign-in, Luau runtime, Play/Run and MCP protocol are preserved. The bootstrap workflow imports the pinned source and applies the initial Android-specific patch.
+Foundation APKs passed CI; Potato Awakening is in development. The upstream editor, Roblox browser sign-in, Luau runtime, Play/Run and MCP protocol are preserved. The bootstrap workflow imports the pinned source and applies the initial Android-specific patch.
 
 ### Initial defaults
 - ARMv7 (32-bit) and ARM64 (64-bit); Android 9+.
@@ -17,16 +17,21 @@ Early foundation, not a tested APK release. The upstream editor, Roblox browser 
 - Local project and browser authentication flows retained. Automatic upstream updates and upstream automatic mobile telemetry disabled.
 - Performance settings change preview, not authored Roblox place properties.
 
-### Planned, not implemented yet
-- True AI Only mode with event-driven/headless MCP processing independent of the Android surface.
-- Independent agent camera and on-demand screenshot rendering.
-- Connection-aware foreground service with checkpoint and shutdown after one hour without a connection.
-- Lazy playtest rendering decoupled from simulation, input and script update; preview on demand, not a blind physics slowdown.
-- Minimal black/white 80%-opacity capsule UI, ARM32 memory benchmarks and thermal tests.
+### v0.2.0 — Potato Awakening (CI in progress)
+- Enable **AI Only** in MCP Server > General, or in the original Web/Tab drawer. The mobile 3D viewport sleeps unless a visual MCP operation needs it; choose Resume 3D preview to return.
+- Play/Run simulates without the regular viewport in AI Only; visual requests wake the viewport.
+- Separate AI edit camera in AI Only while the app is visible; background GPU screenshots still require a future offscreen renderer.
+- Existing web browser preserved: Google home, HTTPS address bar, ChatGPT, Claude, Gemini and DeepSeek shortcuts, reused WebView.
+- Background MCP CPU operations use existing Android foreground service. Auto-close is attempted after 60 minutes with no client activity in AI Only, only if the project can safely be recovered and no Play/Team Create session is active.
+- Android seasonal decorative overlay disabled. Physical-device verification remains pending.
+
+### Planned
+- Fully independent offscreen rendering and durable service separate from the Activity (force stop and swipe-to-close currently terminate the session).
+- RuReseruas Radio; lightweight full UI redesign and performance dashboard.
+- ARM32 memory and thermal benchmarks.
 
 ## Building
-Import the pinned upstream via **Actions → Initialize RuReseruas** if not already imported.
-Once source exists, run **Actions → RuReseruas Android APK** to build ARM32 and ARM64 independently. CI outputs are test artifacts, not a stable signed public release.
+The upstream source is pinned and imported. The **RuReseruas Potato Awakening** workflow builds both ARM APKs and publishes a prerelease only after verification. Stable signing requires a configured signing keystore; back up projects before upgrade or reinstall.
 
 ## Credits and license
 Based on rustudio by the upstream contributors. Preserve their copyright, notices, CREDITS and GPL-3.0-only license. See the imported LICENSE and upstream README. This independent project is not affiliated with Roblox or the original rustudio project.
