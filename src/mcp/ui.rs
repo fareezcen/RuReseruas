@@ -768,6 +768,12 @@ impl Editor {
                     rustudio_core::rustudio_settings::set_ai_only_mode(enabled);
                 }
             });
+            let mut potato = rustudio_core::rustudio_settings::royal_potato_mode();
+            setting_row(ui, narrow, "Potato Mode / No decorative animation", |ui| {
+                if toggle_row(ui, &mut potato, None, touch_sized) {
+                    rustudio_core::rustudio_settings::set_royal_potato_mode(potato);
+                }
+            });
             ui.label(RichText::new("Render only for visual MCP requests. Play and Run keep simulating. Background editing remains available while the editor session is alive.").size(11.5).color(theme::text_dim()));
             ui.add_space(12.0);
             section_divider(ui);

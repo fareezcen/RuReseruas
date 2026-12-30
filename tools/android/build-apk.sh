@@ -5,7 +5,7 @@
 #   tools/android/build-apk.sh                 # arm64-v8a release APK (real devices)
 #   tools/android/build-apk.sh --arm32         # armeabi-v7a 32-bit ARM release APK
 #   tools/android/build-apk.sh --x86_64        # x86_64 APK (defaults to fast `agent` profile locally; pass --release for LTO)
-#   tools/android/build-apk.sh --universal     # arm64-v8a + x86_64 APK
+#   tools/android/build-apk.sh --universal     # armeabi-v7a + arm64-v8a APK
 #   tools/android/build-apk.sh --profile agent # faster incremental build profile
 #   tools/android/build-apk.sh --release       # force release-android LTO profile
 
@@ -36,7 +36,7 @@ while [ "$#" -gt 0 ]; do
             OUT_SUFFIX="x86_64"
             ;;
         --universal)
-            ABIS=("arm64-v8a" "x86_64")
+            ABIS=("armeabi-v7a" "arm64-v8a")
             OUT_SUFFIX="universal"
             ;;
         --profile)

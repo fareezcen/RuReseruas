@@ -1202,6 +1202,11 @@ impl Editor {
         let elapsed = o.started.elapsed().as_secs_f32();
         let parsing = self.start.opened.is_some() || self.start.opened_custom.is_some();
         o.painted = true;
+        if crate::royal_glass::animated() {
+            let screen = ctx.content_rect();
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("royal-start-tide")));
+            crate::royal_glass::loading(ctx, &painter, screen, self.game.doc.id, false);
+        }
         let icon = (universe_id != 0).then(|| self.start.icons.get(&universe_id)).flatten().cloned();
         let modal_w = (ctx.content_rect().width() - 48.0).clamp(240.0, 360.0);
         egui::Modal::new(egui::Id::new("start_opening_modal"))

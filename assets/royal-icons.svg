@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g id="world">
+<polyline points="12,2 19,5 22,12 19,19 12,22 5,19 2,12 5,5 12,2"/>
+<polyline points="12,2 8,7 7,12 8,17 12,22 16,17 17,12 16,7 12,2"/>
+<polyline points="2,12 22,12"/>
+</g>
+<g id="list-tree">
+<polyline points="4,3 4,19 9,19"/>
+<polyline points="4,12 9,12"/>
+<polyline points="4,5 9,5"/>
+<polyline points="12,5 21,5"/>
+<polyline points="12,12 21,12"/>
+<polyline points="12,19 21,19"/>
+</g>
+<g id="list-details">
+<polyline points="3,5 21,5"/>
+<polyline points="3,12 21,12"/>
+<polyline points="3,19 21,19"/>
+<polyline points="8,2 8,8"/>
+<polyline points="16,9 16,15"/>
+<polyline points="11,16 11,22"/>
+</g>
+<g id="terminal">
+<polyline points="2,4 22,4 22,20 2,20 2,4"/>
+<polyline points="5,8 9,12 5,16"/>
+<polyline points="12,16 19,16"/>
+</g>
+<g id="package">
+<polyline points="12,2 22,7 22,17 12,22 2,17 2,7 12,2"/>
+<polyline points="2,7 12,12 22,7"/>
+<polyline points="12,12 12,22"/>
+<polyline points="7,4.5 17,9.5"/>
+</g>
+<g id="mountain">
+<polyline points="2,20 9,5 15,15 18,10 22,20 2,20"/>
+</g>
+<g id="file-code">
+<polyline points="5,2 14,2 20,8 20,22 5,22 5,2"/>
+<polyline points="14,2 14,8 20,8"/>
+<polyline points="10,12 7,15 10,18"/>
+<polyline points="15,12 18,15 15,18"/>
+</g>
+<g id="sparkles">
+<polyline points="12,2 14.5,9.5 22,12 14.5,14.5 12,22 9.5,14.5 2,12 9.5,9.5 12,2"/>
+<polyline points="20,2 20,6"/>
+<polyline points="18,4 22,4"/>
+</g>
+<g id="folders">
+<polyline points="2,6 9,6 12,9 22,9 22,21 2,21 2,6"/>
+<polyline points="5,3 12,3 15,6 20,6"/>
+</g>
+<g id="activity">
+<polyline points="2,12 7,12 10,3 14,21 17,12 22,12"/>
+</g>
+<g id="movie">
+<polyline points="2,8 22,8 22,21 2,21 2,8 18,2 22,6 2,12"/>
+<polyline points="9,13 15,16 9,19 9,13"/>
+</g>
+<g id="player-play">
+<polyline points="7,3 21,12 7,21 7,3"/>
+</g>
+<g id="player-stop">
+<polyline points="5,5 19,5 19,19 5,19 5,5"/>
+</g>
+</svg>

@@ -545,7 +545,7 @@ pub fn apply(ctx: &egui::Context) {
         Appearance::Light => egui::Visuals::light(),
     };
     v.panel_fill = panel();
-    v.window_fill = panel();
+    v.window_fill = if cfg!(target_os = "android") { Color32::from_black_alpha(204) } else { panel() };
     v.extreme_bg_color = panel_dark();
     v.faint_bg_color = faint_bg();
     v.override_text_color = Some(text());

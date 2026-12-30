@@ -1770,6 +1770,7 @@ fn mobile_is_dark() -> bool {
 /// Translucent glass surface derived from the active UI theme's panel surface.
 #[inline]
 pub(crate) fn glass_surface(a: u8) -> Color32 {
+    if crate::royal_glass::enabled() { return Color32::from_black_alpha(a); }
     let p = theme::panel_dark();
     if mobile_is_dark() && p == theme::defaults::PANEL_DARK {
         Color32::from_rgba_unmultiplied(20, 23, 30, a)
@@ -1792,16 +1793,19 @@ pub(crate) fn glass_ink(a: u8) -> Color32 {
 /// Primary glass label color with alpha, derived from `theme::text()`.
 #[inline]
 pub(crate) fn glass_text(a: u8) -> Color32 {
+    if crate::royal_glass::enabled() { return Color32::from_white_alpha(a.min(191)); }
     let t = theme::text();
     Color32::from_rgba_unmultiplied(t.r(), t.g(), t.b(), a)
 }
 
 fn glass_bg_alpha(opacity: f32) -> Color32 {
+    if crate::royal_glass::enabled() { return Color32::from_black_alpha((opacity.clamp(0.35, 1.0)*204.0/0.88).min(204.) as u8); }
     let a = (opacity.clamp(0.35, 1.0) * 245.0).round() as u8;
     glass_surface(a)
 }
 
 fn glass_border() -> Stroke {
+    if crate::royal_glass::enabled() { return Stroke::new(1., Color32::from_white_alpha(60)); }
     Stroke::new(1.0, glass_ink(30))
 }
 
@@ -1809,7 +1813,7 @@ fn glass_frame(margin: Margin, rounding: u8, opacity: f32) -> Frame {
     Frame::new()
         .fill(glass_bg_alpha(opacity))
         .stroke(glass_border())
-        .corner_radius(CornerRadius::same(rounding))
+        .corner_radius(CornerRadius::same(if crate::royal_glass::enabled() { rounding.max(18) } else { rounding }))
         .inner_margin(margin)
 }
 
@@ -2044,9 +2048,9 @@ fn icon_pill(
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(r, 8.0, bg);
-    let col = if active { theme::text_on(bg) } else { tint };
-    rustudio_engine::ti::paint(ui.painter(), r.shrink(size * 0.24), icon, col);
+    if crate::royal_glass::enabled() { crate::royal_glass::capsule(ui, r, resp.id.with(icon), active); } else { ui.painter().rect_filled(r, 8.0, bg); }
+    let col = if crate::royal_glass::enabled() { crate::royal_glass::ink() } else if active { theme::text_on(bg) } else { tint };
+    crate::royal_glass::paint_icon(ui.painter(), r.shrink(size * 0.24), icon, col);
     if ui.input(|i| i.has_touch_screen()) {
         resp
     } else {
@@ -2072,15 +2076,15 @@ fn icon_labeled_pill(
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(r, 8.0, bg);
-    let col = if active { theme::text_on(bg) } else { tint };
+    if crate::royal_glass::enabled() { crate::royal_glass::capsule(ui, r, resp.id.with(icon), active); } else { ui.painter().rect_filled(r, 8.0, bg); }
+    let col = if crate::royal_glass::enabled() { crate::royal_glass::ink() } else if active { theme::text_on(bg) } else { tint };
     let icon_sz = (height * 0.44).clamp(13.0, 20.0);
     let icon_r = Rect::from_center_size(
         Pos2::new(r.center().x, r.min.y + height * 0.34),
         Vec2::splat(icon_sz),
     );
-    rustudio_engine::ti::paint(ui.painter(), icon_r, icon, col);
-    let lbl_col = if active {
+    crate::royal_glass::paint_icon(ui.painter(), icon_r, icon, col);
+    let lbl_col = if crate::royal_glass::enabled() { crate::royal_glass::ink() } else if active {
         theme::text_on(bg)
     } else {
         glass_text(225)
@@ -2121,10 +2125,12 @@ fn portrait_dock_tab(
     };
     let rounding = 9.0;
     let p = ui.painter();
-    if bg != Color32::TRANSPARENT {
+    if crate::royal_glass::enabled() {
+        crate::royal_glass::capsule(ui, r, resp.id.with(icon), active);
+    } else if bg != Color32::TRANSPARENT {
         p.rect_filled(r, rounding, bg);
     }
-    if active {
+    if active && !crate::royal_glass::enabled() {
         p.rect_stroke(
             r,
             rounding,
@@ -2132,14 +2138,14 @@ fn portrait_dock_tab(
             egui::StrokeKind::Inside,
         );
     }
-    let icon_col = if active { theme::text_on(bg) } else { tint.gamma_multiply(0.92) };
+    let icon_col = if crate::royal_glass::enabled() { crate::royal_glass::ink() } else if active { theme::text_on(bg) } else { tint.gamma_multiply(0.92) };
     let icon_sz = (height * 0.45).clamp(13.5, 17.5);
     let icon_r = Rect::from_center_size(
         Pos2::new(r.center().x, r.min.y + height * 0.34),
         Vec2::splat(icon_sz),
     );
-    rustudio_engine::ti::paint(p, icon_r, icon, icon_col);
-    let lbl_col = if active {
+    crate::royal_glass::paint_icon(p, icon_r, icon, icon_col);
+    let lbl_col = if crate::royal_glass::enabled() { crate::royal_glass::ink() } else if active {
         theme::text_on(bg)
     } else {
         glass_text(185)
@@ -4380,6 +4386,7 @@ impl Editor {
             .frame(Frame::new().fill(theme::bg()))
             .show(ui, |ui| {
                 if ai_only && !ai_visual {
+                    crate::royal_glass::sleep(ui.ctx());
                     self.game.viewport_rect = ui.available_rect_before_wrap();
                     ui.vertical_centered(|ui| {
                         ui.add_space((ui.available_height() * 0.26).max(12.0));
@@ -4400,6 +4407,7 @@ impl Editor {
                     return;
                 }
                 if (browser_occludes_viewport || scripts_occludes_viewport) && !ai_visual {
+                    crate::royal_glass::sleep(ui.ctx());
                     // Fullscreen/IME-expanded opaque Browser or Script Editor
                     // covers the entire visible viewport; skip 3D scene
                     // rendering behind it to avoid GPU/RAM contention and
@@ -4407,6 +4415,8 @@ impl Editor {
                     self.game.viewport_rect = ui.available_rect_before_wrap();
                     return;
                 }
+                let tidal_rect = ui.available_rect_before_wrap();
+                let tidal_painter = ui.painter_at(tidal_rect);
                 if self.game.is_multi_window() {
                     if let Some(idx) = self.game.focused_play_client() {
                         let client_rect = ui.available_rect_before_wrap();
@@ -4427,6 +4437,7 @@ impl Editor {
                         if client_screen.is_positive() {
                             self.game.viewport_rect = client_screen;
                         }
+                        if !ai_visual && !self.mobile_ui.customize_mode { crate::royal_glass::viewport(ui.ctx(), &tidal_painter, tidal_rect, self.game.doc.id, playing, self.place_loading() || self.game.is_play_starting()); }
                         return;
                     }
                 }
@@ -4437,6 +4448,11 @@ impl Editor {
                     self.mcp.ai_camera = Some(std::mem::replace(&mut self.game.cam, user_cam));
                 } else {
                     self.viewport_ui(ui);
+                    if !ai_visual && !self.mobile_ui.customize_mode {
+                        let pending = self.place_loading() || self.game.is_play_starting()
+                            || self.game.renderer.as_ref().is_some_and(|r| r.texture_id.is_none());
+                        crate::royal_glass::viewport(ui.ctx(), &tidal_painter, tidal_rect, self.game.doc.id, playing, pending);
+                    }
                 }
             });
         self.hud.status_drawn = true;

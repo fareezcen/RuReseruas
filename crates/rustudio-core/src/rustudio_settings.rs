@@ -1940,6 +1940,16 @@ pub fn set_ai_only_mode(enabled: bool) {
     flush();
 }
 
+/// Disable Royal Glass decorative animation while retaining the UI and MCP.
+pub fn royal_potato_mode() -> bool {
+    saved("rureseruas_royal_potato").and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+pub fn set_royal_potato_mode(enabled: bool) {
+    set("rureseruas_royal_potato", enabled.then_some(Value::Bool(true)));
+    flush();
+}
+
 pub fn bool_default(key: &str) -> bool {
     if key == "live_data" {
         return cfg!(target_arch = "wasm32");
