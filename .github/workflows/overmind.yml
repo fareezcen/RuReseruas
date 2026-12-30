@@ -29,6 +29,7 @@ jobs:
             git apply --exclude=README.md bootstrap/overmind.patch
             # Preserve fork's newer README; record the preview notes separately.
             awk '/^diff --git a\/README.md/{capture=1;next} /^diff --git /{capture=0} capture && /^\+[^+]/{print substr($0,2)} capture && /^\+$/{print ""}' bootstrap/overmind.patch > docs/RURESERUAS-OVERMIND.md
+            python3 -c 'from pathlib import Path; p=Path("docs/RURESERUAS-OVERMIND.md"); p.write_text(p.read_text().rstrip()+chr(10))'
             git add -A
             git diff --cached --check
             bash -n tools/android/build-apk.sh
