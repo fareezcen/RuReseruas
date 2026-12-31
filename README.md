@@ -30,6 +30,9 @@ Foundation APKs passed CI; Potato Awakening is in development. The upstream edit
 - RuReseruas Radio; lightweight full UI redesign and performance dashboard.
 - ARM32 memory and thermal benchmarks.
 
+## RuGENESIS Collective preview
+Development branch adds RuMeshier CPU mesh editing, RuOrganize task/message coordination, session grouping, and bounded GIF wallpaper playback. See [setup and limitations](docs/GENESIS-COLLECTIVE.md).
+
 ## Building
 The upstream source is pinned and imported. The **RuReseruas Potato Awakening** workflow builds both ARM APKs and publishes a prerelease only after verification. Stable signing requires a configured signing keystore; back up projects before upgrade or reinstall.
 

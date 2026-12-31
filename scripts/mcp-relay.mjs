@@ -1055,7 +1055,7 @@ export function createMcpRelay(opts = {}) {
         }
       }
     }
-    session.ws.sendJson({ type: "clients", clients: list, oauth_clients: oauthList });
+    session.ws.sendJson({ type: "clients", clients: list, oauth_clients: oauthList, agent_identity: true });
   }
 
   function revokeSessionTokens(sessionId, clientId = null) {
@@ -1149,7 +1149,7 @@ export function createMcpRelay(opts = {}) {
     });
   }
 
-  function dispatchToTab(session, rpcMsg, clientName) {
+  function dispatchToTab(session, rpcMsg, clientName, agentSession = null) {
     return new Promise(async (resolve, reject) => {
       if (!session.ws) {
         const back = await waitForReconnect(session, reconnectGraceMs);
@@ -1174,6 +1174,7 @@ export function createMcpRelay(opts = {}) {
         type: "request",
         id: reqId,
         client: clientName,
+        agent_session: agentSession,
         message: rpcMsg,
       });
       if (!sent) {
@@ -2253,7 +2254,7 @@ setInterval(async()=>{try{const r=await fetch('/__mcp_oauth/status?auth_id=${enc
     res.on("close", cleanupSse);
 
     try {
-      const reply = await dispatchToTab(session, msg, clientName);
+      const reply = await dispatchToTab(session, msg, clientName, mcpSid && session.mcpClients.has(mcpSid) ? mcpSid : null);
       cleanupSse();
       if (res.writableEnded) return true;
 

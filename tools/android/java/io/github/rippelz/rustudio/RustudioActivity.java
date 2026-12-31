@@ -1011,7 +1011,7 @@ public class RustudioActivity extends NativeActivity {
         }
     }
 
-    // Import a private, bounded-size static wallpaper from Android's system picker.
+    // Import a private, bounded-size wallpaper from Android's system picker.
     public void pickGenesisWallpaper(int orientation) {
         runOnUiThread(() -> {
             try {
@@ -1036,6 +1036,26 @@ public class RustudioActivity extends NativeActivity {
                     android.graphics.BitmapFactory.decodeStream(in, null, bounds);
                 }
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new java.io.IOException("Invalid wallpaper");
+                if ("image/gif".equals(bounds.outMimeType) && Math.max(bounds.outWidth, bounds.outHeight) <= 512) {
+                    tmp = java.io.File.createTempFile("genesis-wallpaper-", ".gif", getFilesDir());
+                    boolean fits = true;
+                    try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                         java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                        byte[] buffer = new byte[8192]; int n; int total = 0;
+                        while ((n = in.read(buffer)) != -1) {
+                            total += n;
+                            if (total > 2 * 1024 * 1024) { fits = false; break; }
+                            out.write(buffer, 0, n);
+                        }
+                    }
+                    if (fits) {
+                        java.io.File dest = new java.io.File(getFilesDir(), portrait ? "genesis-portrait.jpg" : "genesis-landscape.jpg");
+                        if (!tmp.renameTo(dest)) throw new java.io.IOException("Unable to save GIF");
+                        runOnUiThread(() -> android.widget.Toast.makeText(this,"GIF imported · low-power playback",android.widget.Toast.LENGTH_SHORT).show());
+                        return;
+                    }
+                    tmp.delete(); tmp = null;
+                }
                 android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
                 opts.inSampleSize = 1;
                 while (Math.max(bounds.outWidth, bounds.outHeight) / opts.inSampleSize > 1280) opts.inSampleSize *= 2;

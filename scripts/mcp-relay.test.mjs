@@ -153,6 +153,7 @@ test("Streamable HTTP round-trip: auth, initialize, tools/call, CORS, disconnect
   try {
     const session = "sess12345678";
     const token = "secret-token-abcdef0123456789";
+    const agentSessions = [];
 
     const tab = await connectTab(srv.wsUrl, {
       session,
@@ -170,6 +171,7 @@ test("Streamable HTTP round-trip: auth, initialize, tools/call, CORS, disconnect
           };
         }
         if (m.method === "tools/call") {
+          agentSessions.push(req.agent_session);
           return {
             response: {
               jsonrpc: "2.0",
@@ -231,6 +233,23 @@ test("Streamable HTTP round-trip: auth, initialize, tools/call, CORS, disconnect
     const callJson = await callRes.json();
     assert.equal(callJson.result.isError, false);
     assert.equal(callJson.result.content[0].text, "ran get_tree");
+    assert.equal(agentSessions[0], mcpSid);
+    const second = await fetch(`${srv.base}/__mcp/${session}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc:"2.0", id:10, method:"initialize", params:{clientInfo:{name:"claude-code"}} }),
+    });
+    const secondSid = second.headers.get("mcp-session-id");
+    assert.ok(secondSid && secondSid !== mcpSid);
+    await second.json();
+    const callSecond = await fetch(`${srv.base}/__mcp/${session}`, {
+      method:"POST",
+      headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`,"Mcp-Session-Id":secondSid},
+      body:JSON.stringify({jsonrpc:"2.0",id:11,method:"tools/call",params:{name:"get_tree",arguments:{}}}),
+    });
+    assert.equal(callSecond.status,200);
+    await callSecond.json();
+    assert.equal(agentSessions[1],secondSid);
 
     // 6. Close tab (simulates iOS Safari background drop) -> clear tool error
     tab.ws.close();
