@@ -31,8 +31,8 @@ macro_rules! tool {
 
 pub static TOOLS: &[ToolDef] = &[
     tool!("genesis_team", Edit, false, false,
-        "Register and coordinate with other Genesis agents. The owner sets Director in RuOrganize. Poll inbox/tasks between work steps. No background AI invocation is implied.",
-        r#"{"action":{"enum":["register","list","switch","message","inbox","assign","tasks","update"]},"editor":{"enum":["RuStudio","RuMeshier","RuOrganize"]},"to":{"type":"string"},"text":{"type":"string","maxLength":2048},"after":{"type":"integer"},"task":{"type":"integer"},"status":{"enum":["working","done","failed"]}}"#, ["action"]),
+        "Register and coordinate with other Genesis agents. The owner sets Director in RuOrganize. Poll claim to take the next owner-approved role-matched autonomous workflow stage, update its task status, and poll again. workflow returns progress. No background AI invocation is implied.",
+        r#"{"action":{"enum":["register","list","switch","message","inbox","assign","tasks","update","workflow","claim"]},"editor":{"enum":["RuStudio","RuMeshier","RuOrganize"]},"to":{"type":"string"},"text":{"type":"string","maxLength":2048},"after":{"type":"integer"},"task":{"type":"integer"},"status":{"enum":["working","done","failed"]}}"#, ["action"]),
     tool!("genesis_mesh", Edit, true, false,
         "Create or inspect a private low-poly mesh. Set explicit vertex coordinates and zero-based triangle indices, orbit the independent CPU camera, or request a 256px wireframe PNG snapshot. No viewport required.",
         r#"{"action":{"enum":["cube","set","camera","snapshot","inspect"]},"vertices":{"type":"array","maxItems":4096,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}},"triangles":{"type":"array","maxItems":8192,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer"}}},"yaw":{"type":"number"},"pitch":{"type":"number"}}"#, ["action"]),
@@ -537,3 +537,4 @@ mod tests {
         assert!(find("team_create_commit_drafts").is_some_and(|t| t.group == Group::Live));
     }
 }
+

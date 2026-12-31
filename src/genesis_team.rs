@@ -8,6 +8,7 @@ use super::mcp::server::ToolResult;
 const MAX_AGENTS: usize = 24;
 const MAX_MESSAGES: usize = 160;
 const MAX_TASKS: usize = 64;
+const MAX_WORKFLOW_STAGES: usize = 8;
 const MAX_VERTICES: usize = 4096;
 const MAX_TRIANGLES: usize = 8192;
 
@@ -23,6 +24,19 @@ struct Task {
     to: String,
     text: String,
     status: String,
+}
+#[derive(Clone)]
+struct WorkflowStage {
+    role: String,
+    text: String,
+}
+#[derive(Default)]
+struct Workflow {
+    stages: VecDeque<WorkflowStage>,
+    active: Option<u64>,
+    total: usize,
+    completed: usize,
+    state: String,
 }
 #[derive(Clone)]
 struct Mesh {
@@ -45,6 +59,9 @@ pub(crate) struct Team {
     meshes: BTreeMap<String, Mesh>,
     draft: String,
     target: String,
+    workflow: Workflow,
+    workflow_draft: String,
+    workflow_notice: String,
     snapshot: Option<(String, Vec<u8>)>,
     preview: Option<egui::TextureHandle>,
 }
@@ -83,6 +100,81 @@ impl Team {
         self.push(from, to, text);
         Ok(id)
     }
+    fn start_workflow(&mut self, input: &str) -> Result<(), String> {
+        if matches!(self.workflow.state.as_str(), "running" | "paused" | "blocked") {
+            return Err("Stop or finish the current workflow first".into());
+        }
+        let mut stages = VecDeque::new();
+        for line in input.lines().filter(|line| !line.trim().is_empty()) {
+            let (role, text) = line.split_once('|').ok_or("Use Role | task on each line")?;
+            let (role, text) = (role.trim(), text.trim());
+            if !["Any","Director","Worker","Modeler","Builder","Programmer","QA"].contains(&role)
+                || text.is_empty() || text.len() > 2048 || stages.len() >= MAX_WORKFLOW_STAGES {
+                return Err("Invalid stage: choose a role, use 1–2048 bytes, max 8 stages".into());
+            }
+            stages.push_back(WorkflowStage {role:role.into(),text:text.into()});
+        }
+        if stages.is_empty() { return Err("Add at least one stage".into()); }
+        self.workflow = Workflow {total:stages.len(), stages, active:None, completed:0,state:"running".into()};
+        self.push("Owner","*","Autonomous workflow started. Poll genesis_team action claim between work steps.");
+        Ok(())
+    }
+    fn workflow_status(&self) -> J {
+        json!({"state":self.workflow.state,"completed":self.workflow.completed,
+            "total":self.workflow.total,"active_task":self.workflow.active,
+            "next_role":self.workflow.stages.front().map(|s|s.role.as_str())})
+    }
+    fn claim_workflow(&mut self, id: &str) -> Result<J,String> {
+        if self.workflow.state != "running" { return Ok(json!({"task":null,"workflow":self.workflow_status()})); }
+        if let Some(active) = self.workflow.active {
+            let task = self.tasks.iter().find(|t|t.id==active);
+            if let Some(t) = task.filter(|t|t.to==id) {
+                return Ok(json!({"task":{"id":t.id,"text":t.text,"status":t.status},"workflow":self.workflow_status()}));
+            }
+            return Ok(json!({"task":null,"workflow":self.workflow_status()}));
+        }
+        let Some(stage) = self.workflow.stages.front().cloned() else {
+            return Ok(json!({"task":null,"workflow":self.workflow_status()}));
+        };
+        if stage.role != "Any" && stage.role != self.agents[id].role {
+            return Ok(json!({"task":null,"workflow":self.workflow_status()}));
+        }
+        if self.tasks.iter().any(|t|t.to==id && (t.status=="queued" || t.status=="working")) {
+            return Ok(json!({"task":null,"workflow":self.workflow_status(),"notice":"Finish your existing task first"}));
+        }
+        let task = self.assign("Workflow",id,&stage.text)?;
+        self.tasks.back_mut().unwrap().status="working".into();
+        self.workflow.active=Some(task);
+        Ok(json!({"task":{"id":task,"text":stage.text,"status":"working"},"workflow":self.workflow_status()}))
+    }
+    fn finish_workflow_task(&mut self, task:u64, status:&str) {
+        if self.workflow.active != Some(task) {return;}
+        match status {
+            "done" => {
+                self.workflow.active=None;
+                self.workflow.stages.pop_front();
+                self.workflow.completed+=1;
+                if self.workflow.stages.is_empty() {self.workflow.state="completed".into();}
+                self.push("Workflow","*", "Stage completed. Poll claim for the next eligible stage.");
+            }
+            "failed" => {
+                self.workflow.active=None;
+                self.workflow.state="blocked".into();
+                self.push("Workflow","*", "Stage failed; owner must retry or stop the workflow.");
+            }
+            _ => {}
+        }
+    }
+    fn stop_workflow(&mut self) {
+        if let Some(id)=self.workflow.active.take() {
+            let owner=self.tasks.iter_mut().find(|t|t.id==id).map(|t|{
+                t.status="failed".into(); t.to.clone()
+            });
+            if let Some(owner)=owner {self.push("Workflow",&owner,"Owner stopped workflow. Stop work on this task.");}
+        }
+        self.workflow.state="stopped".into();
+        self.workflow.stages.clear();
+    }
     pub(crate) fn location(&self, id: &str) -> &str {
         self.agents.get(id).map_or("RuStudio", |a| a.editor.as_str())
     }
@@ -117,6 +209,8 @@ impl Team {
                 let task = self.assign(id,field(a,"to")?,field(a,"text")?)?;
                 Ok(json!({"task":task}))
             }
+            "workflow" => Ok(self.workflow_status()),
+            "claim" => self.claim_workflow(id),
             "tasks" => Ok(json!({"tasks":self.tasks.iter().filter(|t| t.to==id || t.from==id || self.agents[id].role=="Director").map(|t|json!({"id":t.id,"from":t.from,"to":t.to,"text":t.text,"status":t.status})).collect::<Vec<_>>()})),
             "update" => {
                 let task = a["task"].as_u64().ok_or("Missing task ID")?;
@@ -125,6 +219,7 @@ impl Team {
                 let t = self.tasks.iter_mut().find(|t| t.id==task && t.to==id).ok_or("Task not assigned to this agent")?;
                 if t.status=="done" || t.status=="failed" {return Err("Task closed".into());}
                 t.status=status.into();
+                self.finish_workflow_task(task,status);
                 Ok(json!({"updated":task}))
             }
             _ => Err("Unknown action".into()),
@@ -187,6 +282,24 @@ impl Team {
     pub(crate) fn organize_ui(&mut self, ui:&mut egui::Ui, connected:&[String]) {
         ui.heading("RuOrganize");
         ui.label("Assign roles and tasks. Agents poll inbox/tasks; no local model is required.");
+        ui.collapsing("Autonomous workflow",|ui|{
+            ui.label("One stage per line: Role | task. Up to 8 stages, sequential; connected agents poll claim.");
+            ui.add(egui::TextEdit::multiline(&mut self.workflow_draft).hint_text("Builder | Build the map\nQA | Test the map and report issues").desired_rows(4));
+            ui.label(format!("{} · {}/{} complete",if self.workflow.state.is_empty() {"idle"} else {&self.workflow.state},self.workflow.completed,self.workflow.total));
+            if let Some(stage)=self.workflow.stages.front() {ui.label(format!("Next: {} · {}",stage.role,stage.text));}
+            ui.horizontal_wrapped(|ui|{
+                if ui.button("Start workflow").clicked() {
+                    let draft=self.workflow_draft.clone();
+                    self.workflow_notice=match self.start_workflow(&draft) {Ok(())=>"Workflow started".into(),Err(e)=>e};
+                }
+                if self.workflow.state=="running" && ui.button("Pause").clicked() {self.workflow.state="paused".into();}
+                if self.workflow.state=="paused" && ui.button("Resume").clicked() {self.workflow.state="running".into();}
+                if self.workflow.state=="blocked" && ui.button("Retry stage").clicked() {self.workflow.state="running".into();}
+                if matches!(self.workflow.state.as_str(),"running"|"paused"|"blocked") && ui.button("Stop").clicked() {self.stop_workflow();}
+            });
+            if !self.workflow_notice.is_empty() {ui.label(&self.workflow_notice);}
+            ui.label("Pause prevents new claims. Stop sends a cancellation notice; agents must honor it. No AI is launched by the app.");
+        });
         let ids:Vec<_>=self.agents.keys().cloned().collect();
         for id in ids {
             ui.push_id(&id,|ui|{
@@ -200,7 +313,9 @@ impl Team {
                     if ui.selectable_label(self.target==id,"Target").clicked(){self.target=id.clone();}
                     if !connected.contains(&id) && ui.button("Remove").clicked(){
                         self.agents.remove(&id); self.meshes.remove(&id);
-                        for t in &mut self.tasks {if t.to==id && t.status!="done" {t.status="failed".into();}}
+                        let mut active_failed=None;
+                        for t in &mut self.tasks {if t.to==id && t.status!="done" {t.status="failed".into();if self.workflow.active==Some(t.id){active_failed=Some(t.id);}}}
+                        if let Some(task)=active_failed {self.finish_workflow_task(task,"failed");}
                     }
                 });
             });
@@ -269,6 +384,37 @@ impl Mesh {
 mod tests {
     use super::*;
     #[test]
+    fn autonomous_workflow_orders_and_blocks() {
+        let mut t=Team::default();
+        let a="Agent · #aaaaaaaaaaaaaaaaaaaaaaaa";
+        let b="Agent · #bbbbbbbbbbbbbbbbbbbbbbbb";
+        t.enroll(a).unwrap();t.enroll(b).unwrap();
+        t.agents.get_mut(a).unwrap().role="Builder".into();
+        t.agents.get_mut(b).unwrap().role="QA".into();
+        assert!(t.start_workflow("Unknown | nope").is_err());
+        t.start_workflow("Builder | Build\nQA | Test").unwrap();
+        assert!(t.claim_workflow(b).unwrap()["task"].is_null());
+        let first=t.claim_workflow(a).unwrap()["task"]["id"].as_u64().unwrap();
+        assert_eq!(t.claim_workflow(a).unwrap()["task"]["id"],first);
+        assert!(t.claim_workflow(b).unwrap()["task"].is_null());
+        assert!(t.call_inner(b,&json!({"action":"update","task":first,"status":"done"})).is_err());
+        t.call_inner(a,&json!({"action":"update","task":first,"status":"done"})).unwrap();
+        let second=t.claim_workflow(b).unwrap()["task"]["id"].as_u64().unwrap();
+        t.call_inner(b,&json!({"action":"update","task":second,"status":"failed"})).unwrap();
+        assert_eq!(t.workflow.state,"blocked");
+        assert!(t.claim_workflow(b).unwrap()["task"].is_null());
+        t.workflow.state="running".into();
+        let retry=t.claim_workflow(b).unwrap()["task"]["id"].as_u64().unwrap();
+        assert_ne!(second,retry);
+        t.call_inner(b,&json!({"action":"update","task":retry,"status":"done"})).unwrap();
+        assert_eq!(t.workflow.state,"completed");assert_eq!(t.workflow.completed,2);
+        t.start_workflow("Any | Another task").unwrap();
+        let next=t.claim_workflow(a).unwrap()["task"]["id"].as_u64().unwrap();
+        t.stop_workflow();
+        assert!(t.call_inner(a,&json!({"action":"update","task":next,"status":"done"})).is_err());
+        assert!(t.claim_workflow(b).unwrap()["task"].is_null());
+    }
+    #[test]
     fn two_agents_delegate_and_create_mesh() {
         let mut t=Team::default(); let a="Codex · #aaaaaaaaaaaaaaaaaaaaaaaa";let b="Codex · #bbbbbbbbbbbbbbbbbbbbbbbb";
         assert!(!t.call(a,&json!({"action":"register"})).is_error);
@@ -283,3 +429,4 @@ mod tests {
         assert_eq!(group_name(a),group_name(b));
     }
 }
+

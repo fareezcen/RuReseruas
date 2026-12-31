@@ -55,7 +55,7 @@ It is built for developers who want to create games on a phone — including old
 | [0.4.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.4.0-phantom) | Phantom Awakening | Core AI-first performance controls | Legacy preview |
 | [0.5.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.5.0-overmind) | Overmind Awakening | The original RuGENESIS desktop, RuWeb and local music | **Recommended alternative** |
 | [0.6.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension) | Ascension Awakening | Most feature-complete available release, improved notch and AI cameras | **Recommended** |
-| [0.7.0](https://github.com/fareezcen/RuReseruas/pull/1) | 777 — Genesis | Experimental multi-agent development and RuMeshier | **In development; not released** |
+| [0.7.0](https://github.com/fareezcen/RuReseruas/pull/1) | 777 — Genesis | Experimental multi-agent development and RuMeshier | **Release build; see Actions** |
 
 If your phone struggles with decorative animations, try the Potato performance profile in v0.5/v0.6 before downgrading. Physical-device performance varies by GPU, RAM, drivers and project complexity.
 
@@ -114,16 +114,16 @@ Existing Android foreground-service support allows some CPU-only operations whil
 
 *Seven features. A new year. A new beginning.*
 
-**v0.7.0 · development preview**
+**v0.7.0 · 777 release build**
 
 </div>
 
-The next milestone evolves RuGENESIS into a coordinated, multi-agent development workspace. The seven headline features are:
+777 evolves RuGENESIS into a coordinated, multi-agent development workspace. The seven headline features are:
 
 | # | Feature | Preview scope |
 | :-: | :--- | :--- |
 | 01 | **RuMeshier** | CPU-only low-poly geometry, explicit vertices/triangles, independent orbit camera and on-demand wireframe PNG snapshots. |
-| 02 | **RuOrganize** | Owner-selected agent roles, Director task delegation, messages, broadcasts and task status. |
+| 02 | **RuOrganize** | Owner-selected agent roles, Director task delegation, messages, broadcasts, task status and autonomous role-based stages. |
 | 03 | **Genesis MCP 2.0** | Group same-name client sessions in the UI while deriving distinct identities from validated MCP sessions. |
 | 04 | **Genesis Bridge** | Transfer an agent's mesh as OBJ through the existing RuStudio asset importer. |
 | 05 | **Genesis Notch Upgrade** | Show an indicator when a connected agent is working in RuMeshier. |
@@ -148,11 +148,15 @@ The next milestone evolves RuGENESIS into a coordinated, multi-agent development
 
 With two independent compatible AI sessions, the owner can assign one Director and one Worker. The Director can split tasks and also contribute as a developer. The Worker can create mesh geometry, request an image from its own mesh camera, import the model into Studio, and report completion. The owner can view explicit agent communication and give tasks to each registered agent.
 
+### Autonomous workflow — RuOrganize
+
+Enter sequential `Role | task` lines (up to 8), select agent roles, and press Start workflow. Active clients call `genesis_team` with `action: claim`, mark tasks `done` or `failed`, and poll again. Each stage opens only when the preceding stage succeeds. The owner can pause, retry a failed step or stop; cancellation is cooperative. The queue is held in memory, without a local AI model or an always-on phone polling loop.
+
 ### Why headless?
 
 The intended workflow avoids continuously rendering a 3D viewport just to observe progress. RuMeshier generates a small, on-demand CPU-rendered wireframe PNG. A compatible AI client can inspect those images while project data remains available to the editor. RuStudio still uses its existing on-demand GPU screenshot path and physical Android surface requirement.
 
-**Preview limitations:** The 777 source is not a production release. Mesh editing does not yet provide Blender parity, a full manual 3D interface, UVs, materials or rigging. Messages, tasks and meshes are bounded in process memory, not durable shared storage. Object-level edit locking, autonomous model-provider scheduling and fully offscreen Studio GPU rendering are future work. The new agent tools require the updated trusted HTTPS relay; the upstream public relay may not expose the required session identity extension. Agents must actively poll their inbox and tasks.
+**Preview limitations:** 777 is an experimental release; the APKs are only published after the release pipeline passes. Mesh editing does not yet provide Blender parity, a full manual 3D interface, UVs, materials or rigging. Messages, tasks and meshes are bounded in process memory, not durable shared storage. Object-level edit locking, autonomous model-provider scheduling and fully offscreen Studio GPU rendering are future work. The new agent tools require the updated trusted HTTPS relay; the upstream public relay may not expose the required session identity extension. Agents must actively poll their inbox, tasks and workflow claims.
 
 [Track the 777 development branch](https://github.com/fareezcen/RuReseruas/tree/genesis-collective-preview) · [Read the implementation guide](https://github.com/fareezcen/RuReseruas/blob/genesis-collective-preview/docs/GENESIS-COLLECTIVE.md) · [Review progress](https://github.com/fareezcen/RuReseruas/pull/1)
 
@@ -166,7 +170,7 @@ The intended workflow avoids continuously rendering a 3D viewport just to observ
 6. Ask it to inspect, edit or test your project.
 7. Minimize Studio or enable AI Only when you do not need continuous visual feedback.
 
-For the future 777 preview, connect two independent initialized sessions to one compatible updated MCP relay, then have each register using `genesis_team` and set roles in RuOrganize.
+For 777 — Genesis, connect two independent initialized sessions to one compatible updated MCP relay, then have each register using `genesis_team` and set roles in RuOrganize.
 
 **Important:** MCP is the connection and tooling protocol, not an AI model or subscription. Each agent needs an active AI client or a configured model runtime. A single MCP endpoint does not automatically create multiple AI instances.
 
@@ -176,7 +180,7 @@ This repository preserves the imported upstream Rust source and Android build pi
 
 - Android APKs: ARMv7, AArch64 and Universal where the release workflow provides them.
 - Existing released APKs are checked for Android package ID, ABI, ELF architecture, signing and checksums.
-- The 777 preview has a separate CI workflow for ARM32/ARM64 and MCP relay tests.
+- The 777 release workflow compiles ARM32, ARM64 and Universal, runs the RuOrganize state-machine and MCP relay tests, and publishes verified artifacts.
 - Physical-device runtime, thermal and memory benchmarking remain important; CI verification is not a guarantee of performance on every device.
 
 [GitHub Actions](https://github.com/fareezcen/RuReseruas/actions) · [Issues](https://github.com/fareezcen/RuReseruas/issues) · [Upstream development guide](docs/DEVELOPING.md)
@@ -203,3 +207,4 @@ This is an unofficial project. It is not affiliated with, endorsed by or a repla
 **Built for the potato. Ready for the next genesis.**
 
 </div>
+
