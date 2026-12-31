@@ -159,6 +159,9 @@ impl Editor {
             #[cfg(not(target_arch = "wasm32"))]
             "send_input" => self.mcp_send_input(a),
             "set_camera" => self.mcp_set_camera(a).map(Into::into),
+            "move_camera" => self.mcp_move_camera(a).map(Into::into),
+            "look_at" => self.mcp_look_at(a).map(Into::into),
+            "get_camera" => Ok(self.mcp_get_camera().into()),
             #[cfg(not(target_arch = "wasm32"))]
             "shot_path" => self.mcp_shot_path(a),
             "frame_shot" => (|| -> R<Step> {
@@ -1303,18 +1306,50 @@ impl Editor {
         } else {
             &mut self.game.cam
         };
+        if ![x,y,z].iter().all(|v|v.is_finite()) {return Err("Camera position must be finite".into());}
         cam.pos = glam::Vec3::new(x, y, z);
+        if ai {
+            cam.mode=rustudio_render::camera::CameraMode::Fly;
+            cam.view_transition=None; cam.basis=None; cam.ortho=None; cam.ndc_offset=glam::Vec2::ZERO;
+        }
         if let Some(yaw) = num(a, "yaw") {
-            cam.yaw = (yaw as f32).to_radians();
+            cam.yaw = (yaw.rem_euclid(360.) as f32).to_radians();
         }
         if let Some(pitch) = num(a, "pitch") {
-            cam.pitch = (pitch as f32).to_radians();
+            cam.pitch = (pitch.clamp(-89.9,89.9) as f32).to_radians();
         }
         if let Some(fov) = num(a, "fov") {
             cam.fov_deg = (fov as f32).clamp(1.0, 179.0);
         }
         cam.focus = cam.pos + cam.forward() * 50.0;
         Ok(ToolResult::text(if ai { "Independent AI edit camera moved" } else { "Camera moved" }))
+    }
+
+    fn mcp_camera_ref(&self)->&rustudio_render::camera::Camera {
+        if !self.game.is_playing() && (cfg!(target_os="android") || rustudio_core::rustudio_settings::ai_only_mode()) {
+            self.mcp.ai_camera.as_ref().unwrap_or(&self.game.cam)
+        }else{&self.game.cam}
+    }
+    fn mcp_get_camera(&self)->ToolResult {
+        let c=self.mcp_camera_ref();
+        ToolResult::json(&serde_json::json!({"position":c.pos.to_array(),"yaw":c.yaw.to_degrees(),"pitch":c.pitch.to_degrees(),"fov":c.fov_deg}))
+    }
+    fn mcp_move_camera(&mut self,a:&J)->R<ToolResult> {
+        let cam=self.mcp_camera_ref();
+        let val=|k|num(a,k).unwrap_or(0.).clamp(-10000.,10000.) as f32;
+        let pos=cam.pos+cam.forward()*val("forward")+cam.right()*val("right")+glam::Vec3::Y*val("up");
+        let angles=(cam.yaw.to_degrees()+val("yaw"),cam.pitch.to_degrees()+val("pitch"));
+        self.mcp_set_camera(&serde_json::json!({"position":pos.to_array(),"yaw":angles.0,"pitch":angles.1}))?;
+        Ok(self.mcp_get_camera())
+    }
+    fn mcp_look_at(&mut self,a:&J)->R<ToolResult> {
+        let v:Vec<f32>=a.get("point").and_then(|p|p.as_array()).map(|v|v.iter().filter_map(|x|x.as_f64().map(|f|f as f32)).collect()).unwrap_or_default();
+        let [x,y,z]=v[..] else{return Err("point: [x,y,z]".into());};
+        let at=glam::Vec3::new(x,y,z);
+        let eye=self.mcp_camera_ref().pos;
+        if !at.is_finite() || at.distance_squared(eye)<0.00001 {return Err("Point must be finite and different from camera position".into());}
+        self.aim_camera(eye,at);
+        Ok(self.mcp_get_camera())
     }
 
     /// Places the editor camera where it sees the target (`frame_shot`): the
@@ -1440,6 +1475,10 @@ impl Editor {
         } else {
             &mut self.game.cam
         };
+        if ai {
+            cam.mode=rustudio_render::camera::CameraMode::Fly;
+            cam.view_transition=None; cam.basis=None; cam.ortho=None; cam.ndc_offset=glam::Vec2::ZERO;
+        }
         cam.pos = eye;
         cam.yaw = (-look.x).atan2(-look.z);
         cam.pitch = look.y.clamp(-1.0, 1.0).asin();
@@ -2367,6 +2406,12 @@ impl Editor {
 
     /// Notes the picture on the view in front, when it is a new one.
     fn mcp_views_tick(&mut self) {
+        #[cfg(target_os="android")]
+        if self.mcp.genesis_visual_owner.is_some() {
+            let stamp=(self.mcp.genesis_rendered_frame==Some(self.game.frame_no)).then_some((None,self.game.frame_no,[0;2]));
+            self.mcp.views.tick(stamp,self.game.frame_no);
+            return;
+        }
         let stamp = match self.mcp_front_client() {
             Some(c) => Some((Some(c.client_id), c.painted_frames as u64, c.last_paint_size)),
             None => self.hud.viewport_drawn.then_some((None, self.game.frame_no, [0; 2])),
@@ -2393,6 +2438,8 @@ impl Editor {
         &mut self,
         read: impl FnOnce(&rustudio_render::render::Renderer, &egui_wgpu::RenderState) -> Option<T>,
     ) -> Option<T> {
+        #[cfg(target_os="android")]
+        if self.mcp.genesis_visual_owner.is_some() && self.mcp.genesis_rendered_frame!=Some(self.game.frame_no) {return None;}
         let slot = self.mcp_front_client().map(|c| c.client_id);
         let (r, rs) = self.game.renderer.as_mut().zip(self.game.render_state.as_ref())?;
         let Some(slot) = slot else { return read(r, rs) };
@@ -2501,6 +2548,8 @@ impl Editor {
             if let Some((w, h, rgba)) = direct {
                 return Some(shot_result(w, h, rgba, save.as_deref(), *settled));
             }
+            #[cfg(target_os="android")]
+            if self.mcp.genesis_visual_owner.is_some() { return Some(ToolResult::error("Independent AI camera readback unavailable; no user-camera fallback.")); }
             if self.mcp_front_client().is_some() {
                 return Some(ToolResult::error("The client's view couldn't be read back"));
             }

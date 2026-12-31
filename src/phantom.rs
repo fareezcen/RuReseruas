@@ -38,6 +38,11 @@ fn sample(ctx: &egui::Context) -> Sample {
     s
 }
 
+#[cfg(target_os = "android")]
+pub fn music_status(ctx:&egui::Context)->String {
+    sample(ctx).music
+}
+
 pub fn status(ed: &Editor, ui: &mut egui::Ui) {
     let (color, status) = ed.mcp_status_text();
     let clients = ed.mcp.clients().len();

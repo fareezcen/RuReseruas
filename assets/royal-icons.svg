@@ -62,4 +62,25 @@
 <g id="player-stop">
 <polyline points="5,5 19,5 19,19 5,19 5,5"/>
 </g>
+<g id="music">
+<polyline points="9,18 9,5 21,2 21,15 17,18 13,16 14,12 21,11"/>
+<polyline points="9,18 5,21 1,19 2,15 9,14"/>
+</g>
+<g id="minus">
+<polyline points="4,12 20,12"/>
+</g>
+<g id="chevron-up">
+<polyline points="5,16 12,9 19,16"/>
+</g>
+<g id="chevron-left">
+<polyline points="15,5 8,12 15,19"/>
+</g>
+<g id="camera">
+<polyline points="2,6 7,6 9,3 15,3 17,6 22,6 22,21 2,21 2,6"/>
+<polyline points="12,9 16,11 16,15 12,17 8,15 8,11 12,9"/>
+</g>
+<g id="settings">
+<polyline points="9,2 15,2 16,6 20,7 23,12 20,17 16,18 15,22 9,22 8,18 4,17 1,12 4,7 8,6 9,2"/>
+<polyline points="12,8 16,10 16,14 12,16 8,14 8,10 12,8"/>
+</g>
 </svg>

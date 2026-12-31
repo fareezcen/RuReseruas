@@ -4427,10 +4427,15 @@ impl Editor {
                     }
                 }
                 if ai_visual && !playing && (ai_only || cfg!(target_os = "android")) {
-                    let ai_cam = self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone()).clone();
-                    let user_cam = std::mem::replace(&mut self.game.cam, ai_cam);
+                    #[cfg(target_os="android")]
                     self.viewport_ui(ui);
-                    self.mcp.ai_camera = Some(std::mem::replace(&mut self.game.cam, user_cam));
+                    #[cfg(not(target_os="android"))]
+                    {
+                        let ai_cam = self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone()).clone();
+                        let user_cam = std::mem::replace(&mut self.game.cam, ai_cam);
+                        self.viewport_ui(ui);
+                        self.mcp.ai_camera = Some(std::mem::replace(&mut self.game.cam, user_cam));
+                    }
                 } else {
                     #[cfg(target_os = "android")]
                     let user_cam = self.mcp.genesis_pov.as_ref().and_then(|n|self.mcp.genesis_cameras.get(n)).cloned()

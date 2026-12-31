@@ -360,7 +360,9 @@ pub struct Mcp {
     // Relay currently exposes client names, not stable unique session IDs.
     pub(crate) genesis_cameras: std::collections::HashMap<String, rustudio_render::camera::Camera>,
     pub(crate) genesis_pov: Option<String>,
-    genesis_visual_owner: Option<String>,
+    pub(crate) genesis_visual_owner: Option<String>,
+    pub(crate) genesis_rendered_frame: Option<u64>,
+    genesis_seen: std::collections::HashMap<String, Instant>,
     pub(crate) last_ai_contact: Instant,
     next_id: u64,
     /// The person allowed every call until the window closes.
@@ -406,6 +408,8 @@ impl Default for Mcp {
             genesis_cameras: Default::default(),
             genesis_pov: None,
             genesis_visual_owner: None,
+            genesis_rendered_frame: None,
+            genesis_seen: Default::default(),
             last_ai_contact: Instant::now(),
             next_id: 1,
             allow_all: false,
@@ -728,6 +732,8 @@ impl Mcp {
             self.shared.lock().unwrap().clients.clear();
         }
         self.genesis_cameras.clear();
+        self.genesis_seen.clear();
+        self.genesis_rendered_frame=None;
         self.genesis_pov = None;
         self.genesis_visual_owner = None;
         // Calls still queued or running get an answer.
@@ -843,6 +849,8 @@ impl crate::app::Editor {
         if self.mcp.doc_rev.0 != rev.0 {
             self.mcp.ai_camera = None;
             self.mcp.genesis_cameras.clear();
+            self.mcp.genesis_seen.clear();
+            self.mcp.genesis_rendered_frame=None;
             self.mcp.genesis_pov = None;
             self.mcp.genesis_visual_owner = None;
         }
@@ -915,11 +923,16 @@ impl crate::app::Editor {
         #[cfg(target_os = "android")]
         {
             let names: std::collections::HashSet<_> = self.mcp.clients().into_iter().map(|c|c.name).collect();
-            self.mcp.genesis_cameras.retain(|name,_| names.contains(name));
-            let default_camera=self.game.cam.clone();
             for name in names {
-                self.mcp.genesis_cameras.entry(name).or_insert_with(|| default_camera.clone());
+                self.mcp.genesis_seen.insert(name.clone(),Instant::now());
+                if !self.mcp.genesis_cameras.contains_key(&name) && self.mcp.genesis_cameras.len()<64 {
+                    self.mcp.genesis_cameras.insert(name,genesis_initial_camera(&self.game.cam));
+                }
             }
+            self.mcp.genesis_seen.retain(|_,at| at.elapsed()<Duration::from_secs(60));
+            let seen=&self.mcp.genesis_seen;
+            let owner=&self.mcp.genesis_visual_owner;
+            self.mcp.genesis_cameras.retain(|name,_| seen.contains_key(name)||owner.as_ref()==Some(name));
             if self.mcp.genesis_pov.as_ref().is_some_and(|n| !self.mcp.genesis_cameras.contains_key(n)) {
                 self.mcp.genesis_pov = None;
             }
@@ -978,22 +991,27 @@ impl crate::app::Editor {
     pub(crate) fn mcp_run(&mut self, ctx: &egui::Context, job: Job, act: u64) {
         #[cfg(target_os = "android")]
         let step = {
-            let visual = matches!(job.tool.as_str(),"screenshot"|"frame_shot"|"shot_path"|"record_view"|"inspect_pixel"|"send_input");
-            let camera = job.tool == "set_camera";
-            if visual && self.mcp.needs_visual_frame() {
+            let visual = matches!(job.tool.as_str(),"screenshot"|"frame_shot"|"shot_path"|"record_view"|"inspect_pixel");
+            let camera = matches!(job.tool.as_str(),"set_camera"|"move_camera"|"look_at"|"get_camera");
+            if self.mcp.genesis_seen.len()<128 || self.mcp.genesis_seen.contains_key(&job.client) {
+                self.mcp.genesis_seen.insert(job.client.clone(),Instant::now());
+            }
+            if (visual || camera || job.tool=="send_input") && self.mcp.needs_visual_frame() {
                 Step::Done(ToolResult::error("Another MCP visual request is running; retry after it completes."))
             } else if (visual || camera) && !self.game.is_playing() {
                 let prior = self.mcp.ai_camera.take();
-                self.mcp.ai_camera = Some(self.mcp.genesis_cameras.get(&job.client).cloned().unwrap_or_else(||self.game.cam.clone()));
+                self.mcp.ai_camera = Some(self.mcp.genesis_cameras.get(&job.client).cloned().unwrap_or_else(||genesis_initial_camera(&self.game.cam)));
                 let step = self.agent_call(ctx,&job.tool,&job.args);
                 if let Some(cam)=self.mcp.ai_camera.clone(){
                     self.mcp.genesis_cameras.insert(job.client.clone(),cam);
                 }
                 if visual && matches!(&step,Step::Wait(..)) {
                     self.mcp.genesis_visual_owner=Some(job.client.clone());
+                    self.mcp.genesis_rendered_frame=None;
                 } else {
                     self.mcp.ai_camera=prior;
                 }
+                ctx.request_repaint();
                 step
             } else {
                 self.agent_call(ctx,&job.tool,&job.args)
@@ -1247,4 +1265,17 @@ mod tests {
         assert!(!res.is_error, "{res:?}");
         assert!(!ed.game.is_playing(), "Play is over");
     }
+}
+
+#[cfg(target_os = "android")]
+fn genesis_initial_camera(base:&rustudio_render::camera::Camera)->rustudio_render::camera::Camera {
+    let mut c=base.clone();
+    c.pos+=base.forward()*8.+base.right()*2.;
+    c.mode=rustudio_render::camera::CameraMode::Fly;
+    c.basis=None;
+    c.view_transition=None;
+    c.ortho=None;
+    c.ndc_offset=glam::Vec2::ZERO;
+    c.focus=c.pos+c.forward()*50.;
+    c
 }

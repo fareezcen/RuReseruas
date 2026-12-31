@@ -1981,6 +1981,10 @@ impl PhantomProfile {
 pub fn phantom_profile() -> PhantomProfile {
     if !cfg!(target_os = "android") { return PhantomProfile::Balanced; }
     if ai_only_mode() { return PhantomProfile::Phantom; }
+    preferred_phantom_profile()
+}
+pub fn preferred_phantom_profile() -> PhantomProfile {
+    if saved("rureseruas_ai_only").and_then(|v|v.as_bool()).unwrap_or(false) {return PhantomProfile::Phantom;}
     match saved("rureseruas_profile").as_ref().and_then(Value::as_str) {
         Some("Potato") => PhantomProfile::Potato,
         Some("Overdrive") => PhantomProfile::Overdrive,

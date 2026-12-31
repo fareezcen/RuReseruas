@@ -2536,6 +2536,28 @@ impl Editor {
 
     fn viewport_ui_inner(&mut self, ui: &mut egui::Ui, immersive: bool) {
         let full = ui.available_rect_before_wrap();
+        #[cfg(target_os="android")]
+        if !self.game.is_playing() && self.mcp.genesis_visual_owner.is_some() {
+            if let Some(camera)=self.mcp.ai_camera.clone() {
+                if !full.is_positive(){return;}
+                let user=std::mem::replace(&mut self.game.cam,camera);
+                let resp=ui.allocate_rect(full,egui::Sense::hover());
+                let painter=ui.painter_at(full);
+                let ctx=ui.ctx().clone();
+                let dt=ctx.input(|i|i.unstable_dt).clamp(0.,0.1);
+                self.game.viewport_rect=full;
+                self.game.viewport_drawn=false;
+                self.game.sync_view_draws(&ctx);
+                self.game.draw_world(&ctx,&painter,full,Vec::new(),self.harness.run.started,dt);
+                self.game.draw_view_gui(&ctx,&painter,full,&resp,self.ui.show_gui);
+                self.game.finish_view_gui(&ctx,full,dt);
+                self.hud.viewport_drawn|=self.game.viewport_drawn;
+                self.hud.viewport_layer=Some(resp.layer_id);
+                if self.game.viewport_drawn {self.mcp.genesis_rendered_frame=Some(self.game.frame_no);}
+                self.game.cam=user;
+                return;
+            }
+        }
         if self.game.renderer.as_ref().is_some_and(|r| r.texture_id.is_none())
             && (self.harness.plain()
                 || (self.harness.run.screenshot.is_some() && std::env::var_os("RUSTUDIO_PREVIEW_WARMUP").is_some()))
