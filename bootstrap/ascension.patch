@@ -1,0 +1,710 @@
+diff --git a/assets/royal-icons.svg b/assets/royal-icons.svg
+index e86de15..238380d 100644
+--- a/assets/royal-icons.svg
++++ b/assets/royal-icons.svg
+@@ -62,4 +62,25 @@
+ <g id="player-stop">
+ <polyline points="5,5 19,5 19,19 5,19 5,5"/>
+ </g>
++<g id="music">
++<polyline points="9,18 9,5 21,2 21,15 17,18 13,16 14,12 21,11"/>
++<polyline points="9,18 5,21 1,19 2,15 9,14"/>
++</g>
++<g id="minus">
++<polyline points="4,12 20,12"/>
++</g>
++<g id="chevron-up">
++<polyline points="5,16 12,9 19,16"/>
++</g>
++<g id="chevron-left">
++<polyline points="15,5 8,12 15,19"/>
++</g>
++<g id="camera">
++<polyline points="2,6 7,6 9,3 15,3 17,6 22,6 22,21 2,21 2,6"/>
++<polyline points="12,9 16,11 16,15 12,17 8,15 8,11 12,9"/>
++</g>
++<g id="settings">
++<polyline points="9,2 15,2 16,6 20,7 23,12 20,17 16,18 15,22 9,22 8,18 4,17 1,12 4,7 8,6 9,2"/>
++<polyline points="12,8 16,10 16,14 12,16 8,14 8,10 12,8"/>
++</g>
+ </svg>
+diff --git a/crates/rustudio-core/src/rustudio_settings.rs b/crates/rustudio-core/src/rustudio_settings.rs
+index d169efb..d083f54 100644
+--- a/crates/rustudio-core/src/rustudio_settings.rs
++++ b/crates/rustudio-core/src/rustudio_settings.rs
+@@ -1981,6 +1981,10 @@ impl PhantomProfile {
+ pub fn phantom_profile() -> PhantomProfile {
+     if !cfg!(target_os = "android") { return PhantomProfile::Balanced; }
+     if ai_only_mode() { return PhantomProfile::Phantom; }
++    preferred_phantom_profile()
++}
++pub fn preferred_phantom_profile() -> PhantomProfile {
++    if saved("rureseruas_ai_only").and_then(|v|v.as_bool()).unwrap_or(false) {return PhantomProfile::Phantom;}
+     match saved("rureseruas_profile").as_ref().and_then(Value::as_str) {
+         Some("Potato") => PhantomProfile::Potato,
+         Some("Overdrive") => PhantomProfile::Overdrive,
+diff --git a/docs/RURESERUAS-ASCENSION.md b/docs/RURESERUAS-ASCENSION.md
+new file mode 100644
+index 0000000..7fb99ad
+--- /dev/null
++++ b/docs/RURESERUAS-ASCENSION.md
+@@ -0,0 +1,12 @@
++# RuReseruas 0.6 — Ascension Awakening (preview)
++
++HP KENTANG JUGA BISA GORENG GORENG BIKIN GAME ROBLOX
++
++- Genesis Ghost Notch: top center on desktop, left center on Studio. Tap the fold icon or swipe toward the edge to retract to a small visible handle; tap or swipe inward to open. Studio minimize is separate and forces AI Only while the desktop is visible.
++- Compact vector icon dock, clock, welcoming animation, one-time Quick Setup. Automatic backend or explicit OpenGL ES / Vulkan selection (restart to apply); device-aware recommended profile. Existing graphics recovery is retained.
++- Genesis Pulse indicates local music playback; its waveform is a low-rate visual indicator, not an audio spectrum analyzer. It also indicates playback on the retracted notch.
++- Independent camera poses in edit mode by MCP client label: set_camera, move_camera, look_at, get_camera; screenshot and other visual calls share a serialized render path without interactive user camera input. No user-camera screenshot fallback.
++- AI Hub POV and perspective-projected cyber-glass cube overlays are editor-only, not saved place objects. Markers do not have physics or depth occlusion.
++- Existing ASCII transitions, static wallpapers, RuWeb and MCP permission controls retained.
++- Limitations: identical relay labels still share a camera; screenshots require an active Android render surface and reuse the main GPU target (the view may temporarily display the AI camera). Playtest camera/input still follows the existing play path. One foreground floating module, full-screen Studio, static photos only.
++- APKs are built and verified for ARM32, ARM64 and Universal before creating the prerelease. Real device performance, gestures and AI screenshot correctness still require on-device validation.
+diff --git a/src/genesis.rs b/src/genesis.rs
+index 2fa54c2..b4bcb7a 100644
+--- a/src/genesis.rs
++++ b/src/genesis.rs
+@@ -8,7 +8,7 @@ use std::time::Duration;
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ enum Page { Boot, Desktop, Studio }
+ #[derive(Clone, Copy, PartialEq, Eq)]
+-enum App { Web, Agents, Music, Performance, Wallpaper, Files }
++enum App { Web, Agents, Music, Performance, Wallpaper, Files, Settings }
+ #[derive(Clone)]
+ struct State {
+     page: Page,
+@@ -19,6 +19,15 @@ struct State {
+     wallpaper: Option<(String, egui::TextureHandle)>,
+     dim: f32,
+     selected: Option<String>,
++    notch_hidden: bool,
++    notch_progress: f32,
++    notch_at: f64,
++    notch_studio: bool,
++    music_panel: bool,
++    welcome_until: f64,
++    setup: bool,
++    backend: u32,
++    profile: rs::PhantomProfile,
+ }
+ fn key() -> Id { Id::new("genesis-shell-v05") }
+ fn frame() -> egui::Frame {
+@@ -28,7 +37,7 @@ fn frame() -> egui::Frame {
+ }
+ fn name(a: App) -> &'static str {
+     match a { App::Web => "RuWeb", App::Agents => "AI Hub", App::Music => "Music",
+-        App::Performance => "Performance", App::Wallpaper => "Wallpaper", App::Files => "Files" }
++        App::Performance => "Performance", App::Wallpaper => "Wallpaper", App::Files => "Files", App::Settings => "Settings" }
+ }
+ fn button(ui: &mut Ui, title: &str, active: bool) -> bool {
+     let (r,response) = ui.allocate_exact_size(egui::vec2((title.chars().count() as f32*7.+24.).max(52.),34.),egui::Sense::click());
+@@ -36,12 +45,132 @@ fn button(ui: &mut Ui, title: &str, active: bool) -> bool {
+     ui.painter().text(r.center(),egui::Align2::CENTER_CENTER,title,FontId::proportional(13.),crate::royal_glass::ink());
+     response.clicked()
+ }
+-fn icon_button(ui:&mut Ui,title:&str,icon:&str,active:bool)->bool{
+-    let (r,response)=ui.allocate_exact_size(egui::vec2(96.,40.),egui::Sense::click());
+-    crate::royal_glass::capsule(ui,r,response.id,active||response.hovered());
+-    crate::royal_glass::paint_icon(ui.painter(),Rect::from_center_size(r.left_center()+egui::vec2(17.,0.),egui::vec2(20.,20.)),icon,Color32::LIGHT_GRAY);
+-    ui.painter().text(r.left_center()+egui::vec2(31.,0.),egui::Align2::LEFT_CENTER,title,FontId::proportional(12.),crate::royal_glass::ink());
+-    response.clicked()
++fn dock_icon(ui: &mut Ui, title:&str, icon:&str, active:bool, size:f32)->bool {
++    let (r,response)=ui.allocate_exact_size(egui::vec2(size,size+7.),egui::Sense::click());
++    let tile=Rect::from_min_size(r.min,egui::vec2(size,size));
++    ui.painter().rect_filled(tile,12.,Color32::from_white_alpha(if active {56} else if response.hovered(){32}else{14}));
++    crate::royal_glass::paint_icon(ui.painter(),tile.shrink(size*0.25),icon,Color32::from_gray(226));
++    if active {ui.painter().circle_filled(r.center_bottom()-egui::vec2(0.,2.),2.,Color32::WHITE);}
++    response.on_hover_text(title).clicked()
++}
++fn setup_ui(ui:&mut Ui,s:&mut State) {
++    use crate::studio_settings as ss;
++    ui.heading("Device rendering");
++    ui.label("Backend selection is saved for the next app launch.");
++    for (mode,label) in [(ss::GRAPHICS_MODE_AUTOMATIC,"Automatic · recommended"),(ss::GRAPHICS_MODE_OPENGL,"OpenGL ES · compatibility"),(ss::GRAPHICS_MODE_VULKAN,"Vulkan · supported GPUs")] {
++        ui.radio_value(&mut s.backend,mode,label);
++    }
++    ui.separator();
++    ui.label("Performance profile");
++    if ui.button("Auto-detect device profile").clicked() {
++        s.backend=ss::GRAPHICS_MODE_AUTOMATIC;
++        s.profile=if rustudio_render::gpu_caps::android_is_low_ram(){rs::PhantomProfile::Potato}else{rs::PhantomProfile::Balanced};
++    }
++    ui.horizontal_wrapped(|ui| {for p in rs::PhantomProfile::ALL {ui.radio_value(&mut s.profile,p,p.label());}});
++    ui.label("The existing Android graphics recovery remains enabled. Restart the app to apply backend changes.");
++    if ui.button("Save & continue").clicked(){
++        ss::set("RenderSettings","GraphicsMode",ss::Val::Enum(s.backend));
++        ss::flush();
++        rs::set_phantom_profile(s.profile);
++        rs::set("genesis_setup_v06",Some(serde_json::json!(true)));
++        rs::flush();
++        s.setup=false;
++    }
++}
++fn notch(ed:&mut Editor,ctx:&Context,s:&mut State,studio:bool) {
++    // One shared notch state follows the shell. A cropped pill leaves a
++    // physical tab at the edge; the tab itself owns the tap/swipe hit area.
++    let now=ctx.input(|i|i.time);
++    if s.notch_studio!=studio {s.notch_studio=studio;s.notch_progress=0.;s.notch_at=now;}
++    let dt=(now-s.notch_at).clamp(0.,0.1) as f32;
++    s.notch_at=now;
++    let target=if s.notch_hidden{0.}else{1.};
++    let step=dt/0.42;
++    if crate::royal_glass::animated(){
++        s.notch_progress=if target>s.notch_progress{(s.notch_progress+step).min(target)}
++        else{(s.notch_progress-step).max(target)};
++    }else{s.notch_progress=target;}
++    if (s.notch_progress-target).abs()>0.001{ctx.request_repaint_after(Duration::from_millis(67));}
++    let f=s.notch_progress*s.notch_progress*(3.-2.*s.notch_progress);
++    let scr=ctx.content_rect();
++    let insets=crate::android_bridge::safe_insets_for(ctx);
++    let extent=12.+30.*f;
++    let span=if studio {58.+156.*f} else {64.+142.*f};
++    let size=if studio{egui::vec2(extent,span)}else{egui::vec2(span,extent)};
++    let pos=if studio{egui::pos2(scr.left()+insets[0],scr.center().y-span/2.)}
++        else{egui::pos2(scr.center().x-span/2.,scr.top()+insets[1])};
++    let playing=crate::phantom::music_status(ctx).starts_with("Playing:");
++    let connected=!ed.mcp.clients().is_empty();
++    let mut hide=false;
++    let mut minimize=false;
++    let mut music=false;
++    let mut mcp=false;
++    let mut pov=false;
++    egui::Area::new(key().with("ghost-notch")).order(egui::Order::Foreground)
++        .fixed_pos(pos).movable(false).constrain(false)
++        .show(ctx,|ui|{
++            let (r,drag)=ui.allocate_exact_size(size,egui::Sense::click_and_drag());
++            let d=drag.drag_delta();
++            let axis=if studio{d.x}else{d.y};
++            if drag.dragged() && axis.abs()>12. {s.notch_hidden=axis<0.;}
++            if s.notch_hidden && drag.clicked(){s.notch_hidden=false;}
++            let p=ui.painter().with_clip_rect(r);
++            let outer=if studio {Rect::from_min_max(r.min-egui::vec2(30.,0.),r.max)}
++                else {Rect::from_min_max(r.min-egui::vec2(0.,30.),r.max)};
++            p.rect_filled(outer,21.,Color32::from_black_alpha(230));
++            p.rect_stroke(outer,21.,egui::Stroke::new(1.,Color32::from_gray(155)),egui::StrokeKind::Inside);
++            if f<0.96 {
++                let c=r.center();
++                if playing {
++                    let dot=if studio{c+egui::vec2(0.,16.)}else{c+egui::vec2(19.,0.)};
++                    p.circle_filled(dot,2.,Color32::WHITE);
++                }
++                if studio{p.line_segment([c+egui::vec2(-2.,-4.),c+egui::vec2(2.,0.)],egui::Stroke::new(1.3,Color32::LIGHT_GRAY));p.line_segment([c+egui::vec2(2.,0.),c+egui::vec2(-2.,4.)],egui::Stroke::new(1.3,Color32::LIGHT_GRAY));}
++                else{p.line_segment([c+egui::vec2(-4.,-2.),c+egui::vec2(0.,2.)],egui::Stroke::new(1.3,Color32::LIGHT_GRAY));p.line_segment([c+egui::vec2(0.,2.),c+egui::vec2(4.,-2.)],egui::Stroke::new(1.3,Color32::LIGHT_GRAY));}
++                return;
++            }
++            // The first icon folds the notch; minimize is separate from it.
++            let controls=if studio {["chevron-left","minus","camera","sparkles","music"]}else{["chevron-up","package","activity","sparkles","music"]};
++            for (i,icon) in controls.into_iter().enumerate(){
++                let c=if studio{egui::pos2(r.center().x+2.,r.top()+21.+i as f32*42.)}
++                    else{egui::pos2(r.left()+21.+i as f32*40.,r.center().y+2.)};
++                let tile=Rect::from_center_size(c,egui::vec2(34.,34.));
++                let hit=ui.interact(tile,key().with(("notch-control",i)),egui::Sense::click_and_drag());
++                let axis=if studio{hit.drag_delta().x}else{hit.drag_delta().y};
++                if hit.dragged()&&axis.abs()>12.{s.notch_hidden=axis<0.;}
++                if hit.hovered(){p.rect_filled(tile,10.,Color32::from_white_alpha(24));}
++                if i==4 && playing {
++                    let t=(now*10.).floor() as f32*0.1;
++                    for b in 0..5{let h=4.+12.*(t*6.+b as f32*1.4).sin().abs();
++                        p.rect_filled(Rect::from_center_size(c+egui::vec2((b as f32-2.)*4.,0.),egui::vec2(2.,h)),1.,Color32::WHITE);}
++                    if crate::royal_glass::animated(){ctx.request_repaint_after(Duration::from_millis(100));}
++                }else{
++                    crate::royal_glass::paint_icon(&p,tile.shrink(7.),icon,Color32::from_gray(225));
++                }
++                if i==3{p.circle_filled(c+egui::vec2(10.,-10.),2.5,if connected{Color32::LIGHT_GREEN}else{Color32::GRAY});}
++                if hit.on_hover_text(match i{0=>"Hide notch",1=>if studio{"Minimize Studio"}else{"Open Studio"},2=>if studio{"My camera"}else{"Performance"},3=>"MCP",_=>"Music"}).clicked(){
++                    match i{0=>hide=true,1=>minimize=true,2=>pov=true,3=>mcp=true,_=>music=true}
++                }
++            }
++        });
++    if hide{s.notch_hidden=true;}
++    if minimize {
++        if studio {s.page=Page::Desktop;s.window=None;s.music_panel=false;rs::set_genesis_minimized(true);}
++        else {open_studio(s);}
++    }
++    if pov {if studio{ed.mcp.genesis_pov=None;}else{toggle(s,App::Performance);}}
++    if mcp {
++        if studio {ed.mcp.panel_open=!ed.mcp.panel_open;}
++        else {toggle(s,App::Agents);}
++    }
++    if music {if studio{s.music_panel=!s.music_panel;}else{toggle(s,App::Music);}}
++    if studio && s.music_panel && s.page==Page::Studio {
++        let mut open=true;
++        egui::Window::new("Genesis Pulse").id(key().with("music-panel")).open(&mut open)
++            .frame(frame()).default_width(240.).show(ctx,|ui|crate::phantom::music(ui));
++        s.music_panel=open;
++    }
++    ctx.request_repaint_after(Duration::from_secs(1));
+ }
+ fn paint_wallpaper(ctx: &Context,p: &egui::Painter,r: Rect,s: &mut State) {
+     let portrait = r.height() > r.width();
+@@ -92,22 +221,17 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
+         rs::set_setup_done(true);
+         rs::set_mobile_ui_session(true);
+         State { page:Page::Boot,started:now,reveal:None,window:None,maximized:false,wallpaper:None,
+-            dim:rs::saved_value("genesis_dim").and_then(|v|v.as_f64()).unwrap_or(0.36) as f32,selected:None }
++            dim:rs::saved_value("genesis_dim").and_then(|v|v.as_f64()).unwrap_or(0.36) as f32,selected:None,
++            notch_hidden:false,notch_progress:0.,notch_at:now,notch_studio:false,music_panel:false,
++            welcome_until:0.,setup:!rs::saved_value("genesis_setup_v06").and_then(|v|v.as_bool()).unwrap_or(false),
++            backend:crate::studio_settings::graphics_mode(),profile:if !rs::saved_value("genesis_setup_v06").and_then(|v|v.as_bool()).unwrap_or(false) && rustudio_render::gpu_caps::android_is_low_ram(){rs::PhantomProfile::Potato}else{rs::preferred_phantom_profile()} }
+     });
+     if s.page==Page::Studio {
+-        egui::Area::new(key().with("minimize")).order(egui::Order::Foreground)
+-            .anchor(egui::Align2::RIGHT_TOP,egui::vec2(-12.,10.))
+-            .show(ctx,|ui|{
+-                if ed.mcp.genesis_pov.is_some() && button(ui,"My POV",true) {ed.mcp.genesis_pov=None;}
+-                if button(ui,"− RuGENESIS",false) {
+-                    s.page=Page::Desktop;
+-                    s.window=None;
+-                    rs::set_genesis_minimized(true);
+-                    ctx.request_repaint();
+-                }
+-            });
+-        ctx.data_mut(|d|d.insert_temp(key(),s));
+-        return false;
++        notch(ed,ctx,&mut s,true);
++        if s.page==Page::Studio {
++            ctx.data_mut(|d|d.insert_temp(key(),s));
++            return false;
++        }
+     }
+     if s.page==Page::Desktop && ed.mcp.needs_visual_frame() && !ed.start.visible {
+         rs::set_mobile_ui_session(true);
+@@ -132,6 +256,7 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
+                     s.page=Page::Desktop;
+                     s.wallpaper=None;
+                     s.reveal=Some(now);
++                    s.welcome_until=now+2.1;
+                     crate::android_bridge::set_orientation(1);
+                     rs::set_genesis_minimized(true);
+                     ctx.request_repaint();
+@@ -144,30 +269,37 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
+     rs::set_genesis_minimized(true);
+     let p=ui.painter_at(r);
+     paint_wallpaper(ctx,&p,r,&mut s);
+-    let (color,status)=ed.mcp_status_text();
+     let insets=crate::android_bridge::safe_insets_for(ctx);
+-    egui::Area::new(key().with("desktop-apps"))
+-        .anchor(egui::Align2::LEFT_TOP,egui::vec2(insets[0]+14.,insets[1]+10.))
+-        .show(ctx,|ui|{
+-            ui.label(RichText::new("RuGENESIS").size(24.).strong().color(Color32::WHITE));
+-            ui.label(RichText::new("OVERMIND AWAKENING").size(10.).color(Color32::LIGHT_GRAY));
+-            ui.add_space(8.);
+-            if icon_button(ui,"Studio","package",false) {open_studio(&mut s);}
+-            if icon_button(ui,"Files","folders",s.window==Some(App::Files)){toggle(&mut s,App::Files);}
+-            if icon_button(ui,"Wallpaper","mountain",s.window==Some(App::Wallpaper)){toggle(&mut s,App::Wallpaper);}
+-        });
++    let clock=chrono::Local::now();
++    let at=egui::pos2(r.right()-insets[2]-16.,r.bottom()-insets[3]-14.);
++    p.text(at,egui::Align2::RIGHT_BOTTOM,clock.format("%a, %d %b").to_string(),FontId::proportional(12.),Color32::LIGHT_GRAY);
++    egui::Area::new(key().with("clock")).anchor(egui::Align2::RIGHT_BOTTOM,egui::vec2(-insets[2]-16.,-insets[3]-30.))
++        .interactable(false).show(ctx,|ui|{ui.label(RichText::new(clock.format("%H:%M").to_string()).strong().size(30.).color(Color32::WHITE));});
++    let size=((r.width()-32.)/8.-9.).clamp(26.,44.);
++    let clock_overlap=r.width()<710.;
+     egui::Area::new(key().with("taskbar"))
+-        .anchor(egui::Align2::CENTER_BOTTOM,egui::vec2(0.,-insets[3]-8.))
++        .anchor(egui::Align2::CENTER_BOTTOM,egui::vec2(0.,-insets[3]-if clock_overlap{68.}else{8.}))
+         .show(ctx,|ui|{
+-            frame().show(ui,|ui|{ui.horizontal_wrapped(|ui|{
+-                if button(ui,"Studio",false){open_studio(&mut s);}
+-                for a in [App::Web,App::Agents,App::Music,App::Performance] {
+-                    if button(ui,name(a),s.window==Some(a)){toggle(&mut s,a);}
+-                }
+-                ui.label(RichText::new(format!("● {status}")).color(color).small());
+-                ui.label(RichText::new("AI ONLY").small());
+-            });});
++            egui::Frame::new().fill(Color32::from_black_alpha(204)).corner_radius(20.)
++                .stroke(egui::Stroke::new(1.,Color32::from_gray(85))).inner_margin(8.).show(ui,|ui| {
++                    ui.horizontal(|ui|{
++                        ui.spacing_mut().item_spacing.x=5.;
++                        if dock_icon(ui,"Studio","package",false,size){open_studio(&mut s);}
++                        for (a,icon) in [(App::Web,"world"),(App::Agents,"sparkles"),(App::Files,"folders"),(App::Music,"music"),(App::Wallpaper,"mountain"),(App::Performance,"activity"),(App::Settings,"settings")]{
++                            if dock_icon(ui,name(a),icon,s.window==Some(a),size){toggle(&mut s,a);}
++                        }
++                    });
++                });
+         });
++    notch(ed,ctx,&mut s,false);
++    if now<s.welcome_until {
++        let alpha=((s.welcome_until-now).min(now-(s.welcome_until-2.1))*3.).clamp(0.,1.) as f32;
++        p.text(r.center(),egui::Align2::CENTER_CENTER,"Welcome to RuGENESIS",FontId::proportional(28.),Color32::from_white_alpha((alpha*255.) as u8));
++        ctx.request_repaint_after(Duration::from_millis(67));
++    } else if s.setup && s.page==Page::Desktop {
++        egui::Window::new("Quick Setup").id(key().with("quick-setup")).collapsible(false).resizable(false)
++            .anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).frame(frame()).show(ctx,|ui|setup_ui(ui,&mut s));
++    }
+     if s.page==Page::Desktop {
+         if let Some(a)=s.window {
+             let mut open=true;
+@@ -203,6 +335,7 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
+                         if ui.button("Project library").clicked(){ed.show_start_page();open_studio(&mut s);}
+                         if ui.button("Open folder").clicked(){open_studio(&mut s);ed.request(PendingAction::OpenFolder);}
+                     }
++                    App::Settings => setup_ui(ui,&mut s),
+                     App::Wallpaper => {
+                         if ui.add(egui::Slider::new(&mut s.dim,0.0..=0.9).text("Dark overlay")).changed(){
+                             rs::set("genesis_dim",Some(serde_json::json!(s.dim)));rs::flush();
+@@ -235,7 +368,7 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
+             } else {s.reveal=None;}
+         }
+     }
+-    ctx.request_repaint_after(Duration::from_millis(250));
++    ctx.request_repaint_after(Duration::from_secs(1));
+     ctx.data_mut(|d|d.insert_temp(key(),s));
+     true
+ }
+@@ -265,18 +398,25 @@ pub fn paint_presence(ed:&Editor,p:&egui::Painter,r:Rect) {
+     let t=(p.ctx().input(|i|i.time)*15.).floor() as f32 / 15.;
+     for (i,(name,cam)) in ed.mcp.genesis_cameras.iter().enumerate() {
+         if ed.mcp.genesis_pov.as_ref()==Some(name){continue;}
+-        let pos=cam.pos+glam::Vec3::Y*0.9;
+-        let Some(center)=ed.game.cam.project(r,pos) else{continue;};
+-        if !r.shrink(22.).contains(center){continue;}
+-        let center=center+egui::vec2(0.,(t*2.+i as f32).sin()*2.);
+-        let head=Rect::from_center_size(center,egui::vec2(30.,26.));
+-        let p=p.with_clip_rect(r);
+-        p.rect_filled(head,4.,Color32::from_black_alpha(204));
+-        p.rect_stroke(head,4.,egui::Stroke::new(1.5,Color32::LIGHT_GRAY),egui::StrokeKind::Inside);
+-        p.line_segment([head.left_top(),head.left_top()+egui::vec2(6.,-5.)],egui::Stroke::new(1.,Color32::GRAY));
+-        p.line_segment([head.left_top()+egui::vec2(6.,-5.),head.right_top()+egui::vec2(6.,-5.)],egui::Stroke::new(1.,Color32::GRAY));
+-        p.line_segment([head.right_top()+egui::vec2(6.,-5.),head.right_top()],egui::Stroke::new(1.,Color32::GRAY));
+-        for x in [-6.,6.] {p.circle_filled(center+egui::vec2(x,-1.),2.,Color32::WHITE);}
+-        p.text(center-egui::vec2(0.,24.),egui::Align2::CENTER_BOTTOM,name,FontId::proportional(11.),Color32::WHITE);
++        let center=cam.pos+glam::Vec3::Y*(0.7+(t*2.+i as f32).sin()*0.12);
++        let Some(c)=ed.game.cam.project(r,center) else{continue;};
++        if !r.expand(40.).contains(c){continue;}
++        let right=cam.right()*0.50;
++        let up=cam.up()*0.50;
++        let front=cam.forward()*0.50;
++        let world=[center-right-up-front,center+right-up-front,center+right+up-front,center-right+up-front,
++            center-right-up+front,center+right-up+front,center+right+up+front,center-right+up+front];
++        let Some(points)=world.iter().map(|v|ed.game.cam.project(r,*v)).collect::<Option<Vec<_>>>() else{continue;};
++        let mut faces=[[0,1,2,3],[4,5,6,7],[0,1,5,4],[3,2,6,7],[0,3,7,4],[1,2,6,5]];
++        let depth=|face:&[usize;4]|face.iter().map(|&j|(world[j]-ed.game.cam.pos).dot(ed.game.cam.forward())).sum::<f32>();
++        faces.sort_by(|a,b|depth(b).total_cmp(&depth(a)));
++        let painter=p.with_clip_rect(r);
++        for (j,face) in faces.iter().enumerate() {
++            let v=face.iter().map(|&n|points[n]).collect();
++            painter.add(egui::Shape::convex_polygon(v,Color32::from_rgba_unmultiplied(12+j as u8*8,12+j as u8*8,15+j as u8*8,185),
++                egui::Stroke::new(0.9,Color32::from_gray(170))));
++        }
++        let top=points.iter().map(|p|p.y).fold(f32::INFINITY,f32::min);
++        painter.text(egui::pos2(c.x,top-3.),egui::Align2::CENTER_BOTTOM,name,FontId::proportional(11.),Color32::WHITE);
+     }
+ }
+diff --git a/src/mcp/exec.rs b/src/mcp/exec.rs
+index 98307e8..d088e00 100644
+--- a/src/mcp/exec.rs
++++ b/src/mcp/exec.rs
+@@ -159,6 +159,9 @@ impl Editor {
+             #[cfg(not(target_arch = "wasm32"))]
+             "send_input" => self.mcp_send_input(a),
+             "set_camera" => self.mcp_set_camera(a).map(Into::into),
++            "move_camera" => self.mcp_move_camera(a).map(Into::into),
++            "look_at" => self.mcp_look_at(a).map(Into::into),
++            "get_camera" => Ok(self.mcp_get_camera().into()),
+             #[cfg(not(target_arch = "wasm32"))]
+             "shot_path" => self.mcp_shot_path(a),
+             "frame_shot" => (|| -> R<Step> {
+@@ -1303,12 +1306,17 @@ impl Editor {
+         } else {
+             &mut self.game.cam
+         };
++        if ![x,y,z].iter().all(|v|v.is_finite()) {return Err("Camera position must be finite".into());}
+         cam.pos = glam::Vec3::new(x, y, z);
++        if ai {
++            cam.mode=rustudio_render::camera::CameraMode::Fly;
++            cam.view_transition=None; cam.basis=None; cam.ortho=None; cam.ndc_offset=glam::Vec2::ZERO;
++        }
+         if let Some(yaw) = num(a, "yaw") {
+-            cam.yaw = (yaw as f32).to_radians();
++            cam.yaw = (yaw.rem_euclid(360.) as f32).to_radians();
+         }
+         if let Some(pitch) = num(a, "pitch") {
+-            cam.pitch = (pitch as f32).to_radians();
++            cam.pitch = (pitch.clamp(-89.9,89.9) as f32).to_radians();
+         }
+         if let Some(fov) = num(a, "fov") {
+             cam.fov_deg = (fov as f32).clamp(1.0, 179.0);
+@@ -1317,6 +1325,33 @@ impl Editor {
+         Ok(ToolResult::text(if ai { "Independent AI edit camera moved" } else { "Camera moved" }))
+     }
+ 
++    fn mcp_camera_ref(&self)->&rustudio_render::camera::Camera {
++        if !self.game.is_playing() && (cfg!(target_os="android") || rustudio_core::rustudio_settings::ai_only_mode()) {
++            self.mcp.ai_camera.as_ref().unwrap_or(&self.game.cam)
++        }else{&self.game.cam}
++    }
++    fn mcp_get_camera(&self)->ToolResult {
++        let c=self.mcp_camera_ref();
++        ToolResult::json(&serde_json::json!({"position":c.pos.to_array(),"yaw":c.yaw.to_degrees(),"pitch":c.pitch.to_degrees(),"fov":c.fov_deg}))
++    }
++    fn mcp_move_camera(&mut self,a:&J)->R<ToolResult> {
++        let cam=self.mcp_camera_ref();
++        let val=|k|num(a,k).unwrap_or(0.).clamp(-10000.,10000.) as f32;
++        let pos=cam.pos+cam.forward()*val("forward")+cam.right()*val("right")+glam::Vec3::Y*val("up");
++        let angles=(cam.yaw.to_degrees()+val("yaw"),cam.pitch.to_degrees()+val("pitch"));
++        self.mcp_set_camera(&serde_json::json!({"position":pos.to_array(),"yaw":angles.0,"pitch":angles.1}))?;
++        Ok(self.mcp_get_camera())
++    }
++    fn mcp_look_at(&mut self,a:&J)->R<ToolResult> {
++        let v:Vec<f32>=a.get("point").and_then(|p|p.as_array()).map(|v|v.iter().filter_map(|x|x.as_f64().map(|f|f as f32)).collect()).unwrap_or_default();
++        let [x,y,z]=v[..] else{return Err("point: [x,y,z]".into());};
++        let at=glam::Vec3::new(x,y,z);
++        let eye=self.mcp_camera_ref().pos;
++        if !at.is_finite() || at.distance_squared(eye)<0.00001 {return Err("Point must be finite and different from camera position".into());}
++        self.aim_camera(eye,at);
++        Ok(self.mcp_get_camera())
++    }
++
+     /// Places the editor camera where it sees the target (`frame_shot`): the
+     /// first of 4 elevations x 12 bearings, starting at the preferred bearing,
+     /// from which the target's centre and most of its corners aren't hidden by
+@@ -1440,6 +1475,10 @@ impl Editor {
+         } else {
+             &mut self.game.cam
+         };
++        if ai {
++            cam.mode=rustudio_render::camera::CameraMode::Fly;
++            cam.view_transition=None; cam.basis=None; cam.ortho=None; cam.ndc_offset=glam::Vec2::ZERO;
++        }
+         cam.pos = eye;
+         cam.yaw = (-look.x).atan2(-look.z);
+         cam.pitch = look.y.clamp(-1.0, 1.0).asin();
+@@ -2367,6 +2406,12 @@ impl Editor {
+ 
+     /// Notes the picture on the view in front, when it is a new one.
+     fn mcp_views_tick(&mut self) {
++        #[cfg(target_os="android")]
++        if self.mcp.genesis_visual_owner.is_some() {
++            let stamp=(self.mcp.genesis_rendered_frame==Some(self.game.frame_no)).then_some((None,self.game.frame_no,[0;2]));
++            self.mcp.views.tick(stamp,self.game.frame_no);
++            return;
++        }
+         let stamp = match self.mcp_front_client() {
+             Some(c) => Some((Some(c.client_id), c.painted_frames as u64, c.last_paint_size)),
+             None => self.hud.viewport_drawn.then_some((None, self.game.frame_no, [0; 2])),
+@@ -2393,6 +2438,8 @@ impl Editor {
+         &mut self,
+         read: impl FnOnce(&rustudio_render::render::Renderer, &egui_wgpu::RenderState) -> Option<T>,
+     ) -> Option<T> {
++        #[cfg(target_os="android")]
++        if self.mcp.genesis_visual_owner.is_some() && self.mcp.genesis_rendered_frame!=Some(self.game.frame_no) {return None;}
+         let slot = self.mcp_front_client().map(|c| c.client_id);
+         let (r, rs) = self.game.renderer.as_mut().zip(self.game.render_state.as_ref())?;
+         let Some(slot) = slot else { return read(r, rs) };
+@@ -2501,6 +2548,8 @@ impl Editor {
+             if let Some((w, h, rgba)) = direct {
+                 return Some(shot_result(w, h, rgba, save.as_deref(), *settled));
+             }
++            #[cfg(target_os="android")]
++            if self.mcp.genesis_visual_owner.is_some() { return Some(ToolResult::error("Independent AI camera readback unavailable; no user-camera fallback.")); }
+             if self.mcp_front_client().is_some() {
+                 return Some(ToolResult::error("The client's view couldn't be read back"));
+             }
+diff --git a/src/mcp/mod.rs b/src/mcp/mod.rs
+index 94abe88..f00a9fe 100644
+--- a/src/mcp/mod.rs
++++ b/src/mcp/mod.rs
+@@ -360,7 +360,9 @@ pub struct Mcp {
+     // Relay currently exposes client names, not stable unique session IDs.
+     pub(crate) genesis_cameras: std::collections::HashMap<String, rustudio_render::camera::Camera>,
+     pub(crate) genesis_pov: Option<String>,
+-    genesis_visual_owner: Option<String>,
++    pub(crate) genesis_visual_owner: Option<String>,
++    pub(crate) genesis_rendered_frame: Option<u64>,
++    genesis_seen: std::collections::HashMap<String, Instant>,
+     pub(crate) last_ai_contact: Instant,
+     next_id: u64,
+     /// The person allowed every call until the window closes.
+@@ -406,6 +408,8 @@ impl Default for Mcp {
+             genesis_cameras: Default::default(),
+             genesis_pov: None,
+             genesis_visual_owner: None,
++            genesis_rendered_frame: None,
++            genesis_seen: Default::default(),
+             last_ai_contact: Instant::now(),
+             next_id: 1,
+             allow_all: false,
+@@ -728,6 +732,8 @@ impl Mcp {
+             self.shared.lock().unwrap().clients.clear();
+         }
+         self.genesis_cameras.clear();
++        self.genesis_seen.clear();
++        self.genesis_rendered_frame=None;
+         self.genesis_pov = None;
+         self.genesis_visual_owner = None;
+         // Calls still queued or running get an answer.
+@@ -843,6 +849,8 @@ impl crate::app::Editor {
+         if self.mcp.doc_rev.0 != rev.0 {
+             self.mcp.ai_camera = None;
+             self.mcp.genesis_cameras.clear();
++            self.mcp.genesis_seen.clear();
++            self.mcp.genesis_rendered_frame=None;
+             self.mcp.genesis_pov = None;
+             self.mcp.genesis_visual_owner = None;
+         }
+@@ -915,11 +923,16 @@ impl crate::app::Editor {
+         #[cfg(target_os = "android")]
+         {
+             let names: std::collections::HashSet<_> = self.mcp.clients().into_iter().map(|c|c.name).collect();
+-            self.mcp.genesis_cameras.retain(|name,_| names.contains(name));
+-            let default_camera=self.game.cam.clone();
+             for name in names {
+-                self.mcp.genesis_cameras.entry(name).or_insert_with(|| default_camera.clone());
++                self.mcp.genesis_seen.insert(name.clone(),Instant::now());
++                if !self.mcp.genesis_cameras.contains_key(&name) && self.mcp.genesis_cameras.len()<64 {
++                    self.mcp.genesis_cameras.insert(name,genesis_initial_camera(&self.game.cam));
++                }
+             }
++            self.mcp.genesis_seen.retain(|_,at| at.elapsed()<Duration::from_secs(60));
++            let seen=&self.mcp.genesis_seen;
++            let owner=&self.mcp.genesis_visual_owner;
++            self.mcp.genesis_cameras.retain(|name,_| seen.contains_key(name)||owner.as_ref()==Some(name));
+             if self.mcp.genesis_pov.as_ref().is_some_and(|n| !self.mcp.genesis_cameras.contains_key(n)) {
+                 self.mcp.genesis_pov = None;
+             }
+@@ -978,22 +991,27 @@ impl crate::app::Editor {
+     pub(crate) fn mcp_run(&mut self, ctx: &egui::Context, job: Job, act: u64) {
+         #[cfg(target_os = "android")]
+         let step = {
+-            let visual = matches!(job.tool.as_str(),"screenshot"|"frame_shot"|"shot_path"|"record_view"|"inspect_pixel"|"send_input");
+-            let camera = job.tool == "set_camera";
+-            if visual && self.mcp.needs_visual_frame() {
++            let visual = matches!(job.tool.as_str(),"screenshot"|"frame_shot"|"shot_path"|"record_view"|"inspect_pixel");
++            let camera = matches!(job.tool.as_str(),"set_camera"|"move_camera"|"look_at"|"get_camera");
++            if self.mcp.genesis_seen.len()<128 || self.mcp.genesis_seen.contains_key(&job.client) {
++                self.mcp.genesis_seen.insert(job.client.clone(),Instant::now());
++            }
++            if (visual || camera || job.tool=="send_input") && self.mcp.needs_visual_frame() {
+                 Step::Done(ToolResult::error("Another MCP visual request is running; retry after it completes."))
+             } else if (visual || camera) && !self.game.is_playing() {
+                 let prior = self.mcp.ai_camera.take();
+-                self.mcp.ai_camera = Some(self.mcp.genesis_cameras.get(&job.client).cloned().unwrap_or_else(||self.game.cam.clone()));
++                self.mcp.ai_camera = Some(self.mcp.genesis_cameras.get(&job.client).cloned().unwrap_or_else(||genesis_initial_camera(&self.game.cam)));
+                 let step = self.agent_call(ctx,&job.tool,&job.args);
+                 if let Some(cam)=self.mcp.ai_camera.clone(){
+                     self.mcp.genesis_cameras.insert(job.client.clone(),cam);
+                 }
+                 if visual && matches!(&step,Step::Wait(..)) {
+                     self.mcp.genesis_visual_owner=Some(job.client.clone());
++                    self.mcp.genesis_rendered_frame=None;
+                 } else {
+                     self.mcp.ai_camera=prior;
+                 }
++                ctx.request_repaint();
+                 step
+             } else {
+                 self.agent_call(ctx,&job.tool,&job.args)
+@@ -1248,3 +1266,16 @@ mod tests {
+         assert!(!ed.game.is_playing(), "Play is over");
+     }
+ }
++
++#[cfg(target_os = "android")]
++fn genesis_initial_camera(base:&rustudio_render::camera::Camera)->rustudio_render::camera::Camera {
++    let mut c=base.clone();
++    c.pos+=base.forward()*8.+base.right()*2.;
++    c.mode=rustudio_render::camera::CameraMode::Fly;
++    c.basis=None;
++    c.view_transition=None;
++    c.ortho=None;
++    c.ndc_offset=glam::Vec2::ZERO;
++    c.focus=c.pos+c.forward()*50.;
++    c
++}
+diff --git a/src/mcp/tools.rs b/src/mcp/tools.rs
+index 8b8d89f..6dc30d8 100644
+--- a/src/mcp/tools.rs
++++ b/src/mcp/tools.rs
+@@ -279,8 +279,17 @@ pub static TOOLS: &[ToolDef] = &[
+         "Renders one frame per camera pose into a folder (0000.png, 0001.png, ...): a flight, a ride line or a turntable for review or a video. Each pose is {\"position\": [x, y, z], \"look_at\": [x, y, z]}; each frame is drawn after its pose is set. At most 3000 poses. Refuses to overwrite existing target PNGs unless `overwrite` is true.",
+         r#"{"poses": {"type": "array", "items": {"type": "object"}}, "dir": {"type": "string", "description": "Folder for the PNGs (absolute path; made if missing)"}, "overwrite": {"type": "boolean", "description": "Allow overwriting existing 0000.png.. files in dir (default false)"}}"#, ["poses", "dir"]),
+     tool!("set_camera", Play, true, false,
+-        "Moves the editor camera (edit mode or the server view): position [x, y, z], yaw and pitch in degrees, optional vertical fov.",
++        "Moves your independent AI camera on RuReseruas Android in edit mode (otherwise the editor/server camera): position [x, y, z], yaw and pitch in degrees, optional vertical fov.",
+         r#"{"position": {"type": "array", "items": {"type": "number"}}, "yaw": {"type": "number"}, "pitch": {"type": "number"}, "fov": {"type": "number"}}"#, ["position"]),
++    tool!("move_camera", Play, true, false,
++        "Move your camera relative to its current direction: forward/right/up in studs, yaw/pitch deltas in degrees. On RuReseruas Android edit mode this is your own floating camera.",
++        r#"{"forward":{"type":"number"},"right":{"type":"number"},"up":{"type":"number"},"yaw":{"type":"number"},"pitch":{"type":"number"}}"#, []),
++    tool!("look_at", Play, true, false,
++        "Aim your camera at a world-space point without moving its position.",
++        r#"{"point":{"type":"array","items":{"type":"number"}}}"#, ["point"]),
++    tool!("get_camera", Play, true, false,
++        "Read your camera position, yaw, pitch and field of view. Independent per MCP client label on Android edit mode.",
++        "{}", []),
+     // ---- places
+     tool!("open_place", Places, true, false,
+         "Opens a place or model file (.rbxl / .rbxlx / .rbxm / .rbxmx) or a project folder / *.project.json, replacing the open place. Refuses when the open place has unsaved changes unless discard_changes is true.",
+diff --git a/src/mobile_ui.rs b/src/mobile_ui.rs
+index d664d40..b08666b 100644
+--- a/src/mobile_ui.rs
++++ b/src/mobile_ui.rs
+@@ -4427,10 +4427,15 @@ impl Editor {
+                     }
+                 }
+                 if ai_visual && !playing && (ai_only || cfg!(target_os = "android")) {
+-                    let ai_cam = self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone()).clone();
+-                    let user_cam = std::mem::replace(&mut self.game.cam, ai_cam);
++                    #[cfg(target_os="android")]
+                     self.viewport_ui(ui);
+-                    self.mcp.ai_camera = Some(std::mem::replace(&mut self.game.cam, user_cam));
++                    #[cfg(not(target_os="android"))]
++                    {
++                        let ai_cam = self.mcp.ai_camera.get_or_insert_with(|| self.game.cam.clone()).clone();
++                        let user_cam = std::mem::replace(&mut self.game.cam, ai_cam);
++                        self.viewport_ui(ui);
++                        self.mcp.ai_camera = Some(std::mem::replace(&mut self.game.cam, user_cam));
++                    }
+                 } else {
+                     #[cfg(target_os = "android")]
+                     let user_cam = self.mcp.genesis_pov.as_ref().and_then(|n|self.mcp.genesis_cameras.get(n)).cloned()
+diff --git a/src/phantom.rs b/src/phantom.rs
+index fd49b3c..6c849b2 100644
+--- a/src/phantom.rs
++++ b/src/phantom.rs
+@@ -38,6 +38,11 @@ fn sample(ctx: &egui::Context) -> Sample {
+     s
+ }
+ 
++#[cfg(target_os = "android")]
++pub fn music_status(ctx:&egui::Context)->String {
++    sample(ctx).music
++}
++
+ pub fn status(ed: &Editor, ui: &mut egui::Ui) {
+     let (color, status) = ed.mcp_status_text();
+     let clients = ed.mcp.clients().len();
+diff --git a/src/viewport.rs b/src/viewport.rs
+index ccc4f2a..806ef77 100644
+--- a/src/viewport.rs
++++ b/src/viewport.rs
+@@ -2536,6 +2536,28 @@ impl Editor {
+ 
+     fn viewport_ui_inner(&mut self, ui: &mut egui::Ui, immersive: bool) {
+         let full = ui.available_rect_before_wrap();
++        #[cfg(target_os="android")]
++        if !self.game.is_playing() && self.mcp.genesis_visual_owner.is_some() {
++            if let Some(camera)=self.mcp.ai_camera.clone() {
++                if !full.is_positive(){return;}
++                let user=std::mem::replace(&mut self.game.cam,camera);
++                let resp=ui.allocate_rect(full,egui::Sense::hover());
++                let painter=ui.painter_at(full);
++                let ctx=ui.ctx().clone();
++                let dt=ctx.input(|i|i.unstable_dt).clamp(0.,0.1);
++                self.game.viewport_rect=full;
++                self.game.viewport_drawn=false;
++                self.game.sync_view_draws(&ctx);
++                self.game.draw_world(&ctx,&painter,full,Vec::new(),self.harness.run.started,dt);
++                self.game.draw_view_gui(&ctx,&painter,full,&resp,self.ui.show_gui);
++                self.game.finish_view_gui(&ctx,full,dt);
++                self.hud.viewport_drawn|=self.game.viewport_drawn;
++                self.hud.viewport_layer=Some(resp.layer_id);
++                if self.game.viewport_drawn {self.mcp.genesis_rendered_frame=Some(self.game.frame_no);}
++                self.game.cam=user;
++                return;
++            }
++        }
+         if self.game.renderer.as_ref().is_some_and(|r| r.texture_id.is_none())
+             && (self.harness.plain()
+                 || (self.harness.run.screenshot.is_some() && std::env::var_os("RUSTUDIO_PREVIEW_WARMUP").is_some()))
