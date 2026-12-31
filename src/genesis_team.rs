@@ -1,0 +1,285 @@
+//! Bounded, in-process agent coordination and CPU-only mesh workspace.
+//! Session identity comes from the MCP transport, never the tool arguments.
+use serde_json::{json, Value as J};
+use std::collections::{BTreeMap, VecDeque};
+use std::io::Cursor;
+use super::mcp::server::ToolResult;
+
+const MAX_AGENTS: usize = 24;
+const MAX_MESSAGES: usize = 160;
+const MAX_TASKS: usize = 64;
+const MAX_VERTICES: usize = 4096;
+const MAX_TRIANGLES: usize = 8192;
+
+#[derive(Clone, Default)]
+struct Agent {
+    role: String,
+    editor: String,
+}
+#[derive(Clone)]
+struct Task {
+    id: u64,
+    from: String,
+    to: String,
+    text: String,
+    status: String,
+}
+#[derive(Clone)]
+struct Mesh {
+    vertices: Vec<[f32; 3]>,
+    triangles: Vec<[usize; 3]>,
+    yaw: f32,
+    pitch: f32,
+}
+impl Default for Mesh {
+    fn default() -> Self {
+        Self { vertices: Vec::new(), triangles: Vec::new(), yaw: 0.7, pitch: 0.5 }
+    }
+}
+#[derive(Default)]
+pub(crate) struct Team {
+    agents: BTreeMap<String, Agent>,
+    messages: VecDeque<J>,
+    tasks: VecDeque<Task>,
+    next: u64,
+    meshes: BTreeMap<String, Mesh>,
+    draft: String,
+    target: String,
+    snapshot: Option<(String, Vec<u8>)>,
+    preview: Option<egui::TextureHandle>,
+}
+fn field<'a>(a: &'a J, k: &str) -> Result<&'a str, String> {
+    a[k].as_str().filter(|s| !s.is_empty() && s.len() <= 2048).ok_or_else(|| format!("Invalid {k}"))
+}
+pub(crate) fn group_name(name: &str) -> &str {
+    name.rsplit_once(" · #").map_or(name, |(name, _)| name)
+}
+fn session_valid(id: &str) -> bool {
+    id.rsplit_once(" · #").is_some_and(|(_, s)| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+impl Team {
+    fn enroll(&mut self, id: &str) -> Result<(), String> {
+        if !session_valid(id) { return Err("Unique MCP session required; initialize with the updated Genesis relay.".into()); }
+        if !self.agents.contains_key(id) {
+            if self.agents.len() >= MAX_AGENTS { return Err("Agent limit reached; remove inactive agents in RuOrganize.".into()); }
+            self.agents.insert(id.into(), Agent { role: "Worker".into(), editor: "RuStudio".into() });
+        }
+        Ok(())
+    }
+    fn push(&mut self, from: &str, to: &str, text: &str) {
+        self.next += 1;
+        if self.messages.len() >= MAX_MESSAGES { self.messages.pop_front(); }
+        self.messages.push_back(json!({"id":self.next,"from":from,"to":to,"text":text}));
+    }
+    fn assign(&mut self, from: &str, to: &str, text: &str) -> Result<u64,String> {
+        if !self.agents.contains_key(to) { return Err("Unknown agent".into()); }
+        if self.tasks.len() >= MAX_TASKS {
+            if let Some(i) = self.tasks.iter().position(|t| t.status == "done" || t.status == "failed") { self.tasks.remove(i); }
+            else { return Err("Task queue full".into()); }
+        }
+        self.next += 1;
+        let id = self.next;
+        self.tasks.push_back(Task { id, from: from.into(), to: to.into(), text: text.into(), status: "queued".into() });
+        self.push(from, to, text);
+        Ok(id)
+    }
+    pub(crate) fn location(&self, id: &str) -> &str {
+        self.agents.get(id).map_or("RuStudio", |a| a.editor.as_str())
+    }
+    pub(crate) fn touch_studio(&mut self, id: &str) {
+        if let Some(a) = self.agents.get_mut(id) { a.editor = "RuStudio".into(); }
+    }
+    pub(crate) fn call(&mut self, id: &str, args: &J) -> ToolResult {
+        match self.call_inner(id, args) { Ok(j) => ToolResult::json(&j), Err(e) => ToolResult::error(e) }
+    }
+    fn call_inner(&mut self, id: &str, a: &J) -> Result<J, String> {
+        self.enroll(id)?;
+        match field(a,"action")? {
+            "register" | "list" => Ok(json!({"self":id,"role":self.agents[id].role,"agents":self.agents.iter().map(|(id,a)|json!({"id":id,"role":a.role,"editor":a.editor})).collect::<Vec<_>>()})),
+            "switch" => {
+                let editor = field(a,"editor")?;
+                if !["RuStudio","RuMeshier","RuOrganize"].contains(&editor) { return Err("Unknown editor".into()); }
+                self.agents.get_mut(id).unwrap().editor = editor.into();
+                Ok(json!({"editor":editor}))
+            }
+            "message" => {
+                let to = field(a,"to")?;
+                if to != "*" && !self.agents.contains_key(to) { return Err("Unknown recipient".into()); }
+                self.push(id,to,field(a,"text")?);
+                Ok(json!({"sent":true}))
+            }
+            "inbox" => {
+                let after = a["after"].as_u64().unwrap_or(0);
+                Ok(json!({"messages":self.messages.iter().filter(|m|m["id"].as_u64().unwrap_or(0)>after && (m["to"]==id || m["to"]=="*" || m["from"]==id)).collect::<Vec<_>>(),"cursor":self.next}))
+            }
+            "assign" => {
+                if self.agents[id].role != "Director" { return Err("Only the user-selected Director may delegate".into()); }
+                let task = self.assign(id,field(a,"to")?,field(a,"text")?)?;
+                Ok(json!({"task":task}))
+            }
+            "tasks" => Ok(json!({"tasks":self.tasks.iter().filter(|t| t.to==id || t.from==id || self.agents[id].role=="Director").map(|t|json!({"id":t.id,"from":t.from,"to":t.to,"text":t.text,"status":t.status})).collect::<Vec<_>>()})),
+            "update" => {
+                let task = a["task"].as_u64().ok_or("Missing task ID")?;
+                let status = field(a,"status")?;
+                if !["working","done","failed"].contains(&status) {return Err("Invalid status".into());}
+                let t = self.tasks.iter_mut().find(|t| t.id==task && t.to==id).ok_or("Task not assigned to this agent")?;
+                if t.status=="done" || t.status=="failed" {return Err("Task closed".into());}
+                t.status=status.into();
+                Ok(json!({"updated":task}))
+            }
+            _ => Err("Unknown action".into()),
+        }
+    }
+    pub(crate) fn mesh(&mut self, id: &str, a: &J) -> ToolResult {
+        match self.mesh_inner(id,a) { Ok(r)=>r, Err(e)=>ToolResult::error(e) }
+    }
+    fn mesh_inner(&mut self, id: &str, a: &J) -> Result<ToolResult,String> {
+        self.enroll(id)?;
+        self.agents.get_mut(id).unwrap().editor = "RuMeshier".into();
+        let mesh = self.meshes.entry(id.into()).or_default();
+        match field(a,"action")? {
+            "cube" => {
+                mesh.vertices=vec![[-1.,-1.,-1.],[1.,-1.,-1.],[1.,1.,-1.],[-1.,1.,-1.],[-1.,-1.,1.],[1.,-1.,1.],[1.,1.,1.],[-1.,1.,1.]];
+                mesh.triangles=vec![[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]];
+            }
+            "set" => {
+                let vs = a["vertices"].as_array().ok_or("vertices must be an array")?;
+                let ts = a["triangles"].as_array().ok_or("triangles must be an array")?;
+                if vs.is_empty() || vs.len()>MAX_VERTICES || ts.is_empty() || ts.len()>MAX_TRIANGLES { return Err("Geometry exceeds mobile mesh limits or is empty".into()); }
+                let vertices = vs.iter().map(|v| {
+                    let arr=v.as_array().filter(|v|v.len()==3).ok_or("Vertex must have three coordinates")?;
+                    let mut p=[0.;3];
+                    for i in 0..3 {p[i]=arr[i].as_f64().filter(|n| n.is_finite() && n.abs()<=10000.).ok_or("Invalid coordinate")? as f32;}
+                    Ok::<_,&str>(p)
+                }).collect::<Result<Vec<_>,_>>()?;
+                let triangles = ts.iter().map(|t| {
+                    let arr=t.as_array().filter(|v|v.len()==3).ok_or("Triangle must have three indices")?;
+                    let mut p=[0;3];
+                    for i in 0..3 {p[i]=arr[i].as_u64().filter(|n|*n<vertices.len() as u64).ok_or("Invalid vertex index")? as usize;}
+                    if p[0]==p[1] || p[0]==p[2] || p[1]==p[2] {return Err("Degenerate triangle");}
+                    Ok(p)
+                }).collect::<Result<Vec<_>,_>>()?;
+                mesh.vertices=vertices; mesh.triangles=triangles;
+            }
+            "camera" => {
+                mesh.yaw=a["yaw"].as_f64().filter(|v|v.is_finite()).ok_or("Missing yaw (radians)")?.rem_euclid(std::f64::consts::TAU) as f32;
+                mesh.pitch=a["pitch"].as_f64().filter(|v|v.is_finite()).ok_or("Missing pitch (radians)")?.clamp(-1.57,1.57) as f32;
+            }
+            "snapshot" => {
+                let bytes=mesh.snapshot()?;
+                let data=crate::mcp::exec_base64_for_genesis(&bytes);
+                self.snapshot=Some((id.into(),bytes));
+                self.preview=None;
+                return Ok(ToolResult {content:vec![json!({"type":"image","data":data,"mimeType":"image/png"})],is_error:false});
+            }
+            "inspect" => return Ok(ToolResult::json(&json!({"vertices":mesh.vertices,"triangles":mesh.triangles,"yaw":mesh.yaw,"pitch":mesh.pitch}))),
+            _ => return Err("Unknown mesh action".into()),
+        }
+        Ok(ToolResult::json(&json!({"vertices":mesh.vertices.len(),"triangles":mesh.triangles.len()})))
+    }
+    pub(crate) fn obj(&self,id:&str)->Result<String,String>{
+        let m=self.meshes.get(id).filter(|m|!m.triangles.is_empty()).ok_or("No mesh to import")?;
+        let mut out=String::from("o RuMeshier\n");
+        for v in &m.vertices {out.push_str(&format!("v {} {} {}\n",v[0],v[1],v[2]));}
+        for t in &m.triangles {out.push_str(&format!("f {} {} {}\n",t[0]+1,t[1]+1,t[2]+1));}
+        Ok(out)
+    }
+    pub(crate) fn organize_ui(&mut self, ui:&mut egui::Ui, connected:&[String]) {
+        ui.heading("RuOrganize");
+        ui.label("Assign roles and tasks. Agents poll inbox/tasks; no local model is required.");
+        let ids:Vec<_>=self.agents.keys().cloned().collect();
+        for id in ids {
+            ui.push_id(&id,|ui|{
+                ui.horizontal_wrapped(|ui|{
+                    ui.label(&id);
+                    ui.label(if connected.contains(&id) {"Online"} else {"Inactive"});
+                    let role=&mut self.agents.get_mut(&id).unwrap().role;
+                    egui::ComboBox::from_id_salt("role").selected_text(role.as_str()).show_ui(ui,|ui|{
+                        for r in ["Director","Worker","Modeler","Builder","Programmer","QA"] {ui.selectable_value(role,r.to_string(),r);}
+                    });
+                    if ui.selectable_label(self.target==id,"Target").clicked(){self.target=id.clone();}
+                    if !connected.contains(&id) && ui.button("Remove").clicked(){
+                        self.agents.remove(&id); self.meshes.remove(&id);
+                        for t in &mut self.tasks {if t.to==id && t.status!="done" {t.status="failed".into();}}
+                    }
+                });
+            });
+        }
+        ui.label(format!("Target: {}",self.target));
+        ui.text_edit_multiline(&mut self.draft);
+        ui.horizontal_wrapped(|ui|{
+            if ui.button("Assign task").clicked() && !self.draft.trim().is_empty() && self.draft.len()<=2048 {
+                let target=self.target.clone(); let text=self.draft.clone();
+                if self.assign("Owner",&target,&text).is_ok(){self.draft.clear();}
+            }
+            if ui.button("Send message").clicked() && self.agents.contains_key(&self.target) && !self.draft.trim().is_empty() && self.draft.len()<=2048 {
+                let target=self.target.clone(); let text=std::mem::take(&mut self.draft); self.push("Owner",&target,&text);
+            }
+            if ui.button("Broadcast").clicked() && !self.draft.trim().is_empty() && self.draft.len()<=2048 {
+                let text=std::mem::take(&mut self.draft);self.push("Owner","*",&text);
+            }
+        });
+        egui::ScrollArea::vertical().max_height(200.).show(ui,|ui|{
+            for t in self.tasks.iter().rev().take(20){ui.label(format!("#{} · {} · {}: {}",t.id,t.status,t.to,t.text));}
+            ui.separator();
+            for m in self.messages.iter().rev().take(30){ui.label(format!("{} → {}: {}",m["from"].as_str().unwrap_or(""),m["to"].as_str().unwrap_or(""),m["text"].as_str().unwrap_or("")));}
+        });
+    }
+    pub(crate) fn mesh_ui(&mut self, ui:&mut egui::Ui) {
+        ui.heading("RuMeshier");
+        ui.label("AI Only · no live viewport");
+        ui.label("CPU geometry workspace · snapshots on demand");
+        for (id,m) in &self.meshes {
+            ui.horizontal_wrapped(|ui|{ui.label(format!("{} · {} vertices · {} triangles",id,m.vertices.len(),m.triangles.len()));});
+        }
+        if let Some((id,bytes))=&self.snapshot {
+            ui.label(format!("Latest AI camera snapshot: {id}"));
+            if self.preview.is_none() {
+                if let Ok(img)=image::load_from_memory(bytes) {
+                    let rgba=img.to_rgba8();
+                    self.preview=Some(ui.ctx().load_texture("mesh-snapshot",egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize,rgba.height() as usize],rgba.as_raw()),egui::TextureOptions::LINEAR));
+                }
+            }
+            if let Some(tex)=&self.preview {ui.image((tex.id(),egui::vec2(256.,256.)));}
+        }
+    }
+}
+impl Mesh {
+    fn snapshot(&self)->Result<Vec<u8>,String>{
+        if self.vertices.is_empty(){return Err("No geometry".into());}
+        let (sy,cy)=self.yaw.sin_cos(); let (sp,cp)=self.pitch.sin_cos();
+        let points:Vec<_>=self.vertices.iter().map(|v|{let x=cy*v[0]-sy*v[2];let z=sy*v[0]+cy*v[2];[x,cp*v[1]-sp*z]}).collect();
+        let min=points.iter().fold([f32::INFINITY;2],|a,p|[a[0].min(p[0]),a[1].min(p[1])]);
+        let max=points.iter().fold([f32::NEG_INFINITY;2],|a,p|[a[0].max(p[0]),a[1].max(p[1])]);
+        let scale=220./(max[0]-min[0]).max(max[1]-min[1]).max(0.001);
+        let screen:Vec<_>=points.iter().map(|p|[(128.+(p[0]-(min[0]+max[0])*0.5)*scale).round() as i32,(128.-(p[1]-(min[1]+max[1])*0.5)*scale).round() as i32]).collect();
+        let mut img=image::RgbImage::from_pixel(256,256,image::Rgb([18,20,24]));
+        for t in &self.triangles {
+            for (a,b) in [(t[0],t[1]),(t[1],t[2]),(t[2],t[0])] {
+                let [x,y]=screen[a];let [u,v]=screen[b];let n=(u-x).abs().max((v-y).abs()).max(1);
+                for i in 0..=n {let px=x+(u-x)*i/n;let py=y+(v-y)*i/n;if (0..256).contains(&px)&&(0..256).contains(&py){img.put_pixel(px as u32,py as u32,image::Rgb([90,220,200]));}}
+            }
+        }
+        let mut out=Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(img).write_to(&mut out,image::ImageFormat::Png).map_err(|e|e.to_string())?;
+        Ok(out.into_inner())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn two_agents_delegate_and_create_mesh() {
+        let mut t=Team::default(); let a="Codex · #aaaaaaaaaaaaaaaaaaaaaaaa";let b="Codex · #bbbbbbbbbbbbbbbbbbbbbbbb";
+        assert!(!t.call(a,&json!({"action":"register"})).is_error);
+        assert!(!t.call(b,&json!({"action":"register"})).is_error);
+        assert!(t.call(a,&json!({"action":"assign","to":b,"text":"Make cube"})).is_error);
+        t.agents.get_mut(a).unwrap().role="Director".into();
+        assert!(!t.call(a,&json!({"action":"assign","to":b,"text":"Make cube"})).is_error);
+        assert!(!t.mesh(b,&json!({"action":"cube"})).is_error);
+        assert!(!t.mesh(b,&json!({"action":"snapshot"})).is_error);
+        assert_eq!(t.obj(b).unwrap().lines().filter(|l|l.starts_with("v ")).count(),8);
+        assert!(t.mesh(b,&json!({"action":"set","vertices":[[0,0,0]],"triangles":[[0,1,2]]})).is_error);
+        assert_eq!(group_name(a),group_name(b));
+    }
+}

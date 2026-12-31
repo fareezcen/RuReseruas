@@ -28,6 +28,7 @@ mod badges;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bridge;
 mod bee;
+pub(crate) fn exec_base64_for_genesis(bytes:&[u8])->String { exec::base64(bytes) }
 mod exec;
 mod import;
 #[cfg(not(target_arch = "wasm32"))]
@@ -357,7 +358,8 @@ pub struct Mcp {
     pub output: OutputMirror,
     pub(crate) views: exec::DrawnViews,
     pub(crate) ai_camera: Option<rustudio_render::camera::Camera>,
-    // Relay currently exposes client names, not stable unique session IDs.
+    pub(crate) genesis_team: crate::genesis_team::Team,
+    // Camera keys use the transport-authenticated session identity.
     pub(crate) genesis_cameras: std::collections::HashMap<String, rustudio_render::camera::Camera>,
     pub(crate) genesis_pov: Option<String>,
     pub(crate) genesis_visual_owner: Option<String>,
@@ -405,6 +407,7 @@ impl Default for Mcp {
             output: OutputMirror::default(),
             views: Default::default(),
             ai_camera: None,
+            genesis_team: Default::default(),
             genesis_cameras: Default::default(),
             genesis_pov: None,
             genesis_visual_owner: None,
@@ -989,6 +992,38 @@ impl crate::app::Editor {
 
     /// Runs a call (allowed, confirmed).
     pub(crate) fn mcp_run(&mut self, ctx: &egui::Context, job: Job, act: u64) {
+        if job.tool == "genesis_team" || job.tool == "genesis_mesh" {
+            let result = if job.tool == "genesis_team" {
+                self.mcp.genesis_team.call(&job.client,&job.args)
+            } else {
+                self.mcp.genesis_team.mesh(&job.client,&job.args)
+            };
+            self.mcp_finish(job.reply,act,result);
+            ctx.request_repaint();
+            return;
+        }
+        if job.tool == "genesis_mesh_import" {
+            let result = self.mcp.genesis_team.obj(&job.client);
+            let step = match result {
+                Ok(obj) => {
+                    let name=job.args["name"].as_str().unwrap_or("RuMeshier.obj");
+                    if !name.ends_with(".obj") || name.len()>100 || name.contains('/') || name.contains('\\') {
+                        Step::Done(ToolResult::error("Use a simple .obj filename"))
+                    } else {
+                        let args=json!({"name":name,"data":exec::base64(obj.as_bytes()),"parent":job.args["parent"]});
+                        self.mcp.genesis_team.touch_studio(&job.client);
+                        self.agent_call(ctx,"import_asset",&args)
+                    }
+                },
+                Err(e) => Step::Done(ToolResult::error(e)),
+            };
+            match step {
+                Step::Done(r)=>self.mcp_finish(job.reply,act,r),
+                Step::Wait(op,limit)=>self.mcp.pending.push(Pending {reply:job.reply,act,op,deadline:Instant::now()+limit}),
+            }
+            return;
+        }
+        self.mcp.genesis_team.touch_studio(&job.client);
         #[cfg(target_os = "android")]
         let step = {
             let visual = matches!(job.tool.as_str(),"screenshot"|"frame_shot"|"shot_path"|"record_view"|"inspect_pixel");

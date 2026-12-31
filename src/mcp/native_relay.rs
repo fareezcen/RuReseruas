@@ -580,8 +580,10 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
                 st.clients = arr
                     .iter()
                     .filter_map(|c| {
-                        let name = c.get("name")?.as_str()?.to_string();
-                        Some(ClientInfo { name, last_seen: now })
+                        let base = c.get("name")?.as_str()?;
+                        let name = if msg["agent_identity"].as_bool()==Some(true) { c.get("id").and_then(|v|v.as_str()).map(|id|super::server::genesis_identity(base,id)).unwrap_or_else(||base.to_string()) } else { crate::genesis_team::group_name(base).to_string() };
+                        let age = c.get("last_seen_ms").and_then(|v|v.as_u64()).unwrap_or(0).min(600_000);
+                        Some(ClientInfo { name, last_seen: now.checked_sub(Duration::from_millis(age)).unwrap_or(now) })
                     })
                     .collect();
             }
@@ -631,7 +633,8 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
         }
         "request" => {
             let req_id = msg.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let client = msg.get("client").and_then(|v| v.as_str()).unwrap_or("client").to_string();
+            let base = msg.get("client").and_then(|v| v.as_str()).unwrap_or("client");
+            let client = msg.get("agent_session").and_then(|v|v.as_str()).map(|id|super::server::genesis_identity(base,id)).unwrap_or_else(||crate::genesis_team::group_name(base).to_string());
             let rpc = msg.get("message").cloned().unwrap_or(J::Null);
             let method = rpc.get("method").and_then(|m| m.as_str()).unwrap_or("");
             if method == "tools/call" {
@@ -660,6 +663,7 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
                     "tool call queued (sid={}, tool={name}, client={client})",
                     sid_prefix(&st.session_id)
                 );
+                if let Some(c)=st.clients.iter_mut().find(|c|c.name==client){c.last_seen=Instant::now();}
                 st.incoming_jobs.push_back(Job {
                     tool: name.to_string(),
                     args,
@@ -794,7 +798,7 @@ impl WebTransport {
     }
 
     pub fn clients(&self) -> Vec<ClientInfo> {
-        self.shared.lock().unwrap().clients.clone()
+        self.shared.lock().unwrap().clients.iter().filter(|c|c.last_seen.elapsed()<super::server::CLIENT_IDLE).cloned().collect()
     }
 
     pub fn oauth_clients(&self) -> Vec<OAuthClient> {

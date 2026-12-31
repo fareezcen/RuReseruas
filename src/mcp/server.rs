@@ -33,6 +33,13 @@ const MAX_BODY: usize = 64 << 20;
 /// How long a connection's thread waits for the editor to answer a call.
 #[cfg(not(target_arch = "wasm32"))]
 const CALL_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+/// A non-secret, per-session identity for cameras and agent permissions.
+pub(crate) fn genesis_identity(name:&str, id:&str)->String {
+    use sha2::{Digest,Sha256};
+    let digest=format!("{:x}",Sha256::digest(id.as_bytes()));
+    format!("{} · #{}",name,&digest[..24])
+}
+
 /// A client not heard from for this long no longer counts as connected.
 pub const CLIENT_IDLE: Duration = Duration::from_secs(10 * 60);
 
@@ -330,7 +337,7 @@ fn handle(req: &Request, out: &mut TcpStream, tx: &Sender<Job>, shared: &Arc<Mut
             let mut headers = vec![("Content-Type", "application/json".to_string())];
             if let Some(name) = reply.initialized {
                 let id = super::settings::new_token();
-                shared.lock().unwrap().clients.insert(id.clone(), ClientInfo { name, last_seen: Instant::now() });
+                shared.lock().unwrap().clients.insert(id.clone(), ClientInfo { name: genesis_identity(&name,&id), last_seen: Instant::now() });
                 headers.push(("Mcp-Session-Id", id));
             }
             match reply.response {

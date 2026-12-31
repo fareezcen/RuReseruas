@@ -8,7 +8,7 @@ use std::time::Duration;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page { Boot, Desktop, Studio }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum App { Web, Agents, Music, Performance, Wallpaper, Files, Settings }
+enum App { Web, Agents, Meshier, Organize, Music, Performance, Wallpaper, Files, Settings }
 #[derive(Clone)]
 struct State {
     page: Page,
@@ -17,6 +17,9 @@ struct State {
     window: Option<App>,
     maximized: bool,
     wallpaper: Option<(String, egui::TextureHandle)>,
+    gif_frames: Option<std::sync::Arc<Vec<(egui::ColorImage,f64)>>>,
+    gif_index: usize,
+    gif_next: f64,
     dim: f32,
     selected: Option<String>,
     notch_hidden: bool,
@@ -36,7 +39,7 @@ fn frame() -> egui::Frame {
         .corner_radius(18.).inner_margin(12.)
 }
 fn name(a: App) -> &'static str {
-    match a { App::Web => "RuWeb", App::Agents => "AI Hub", App::Music => "Music",
+    match a { App::Web => "RuWeb", App::Agents => "AI Hub", App::Meshier => "RuMeshier", App::Organize => "RuOrganize", App::Music => "Music",
         App::Performance => "Performance", App::Wallpaper => "Wallpaper", App::Files => "Files", App::Settings => "Settings" }
 }
 fn button(ui: &mut Ui, title: &str, active: bool) -> bool {
@@ -100,7 +103,9 @@ fn notch(ed:&mut Editor,ctx:&Context,s:&mut State,studio:bool) {
     let pos=if studio{egui::pos2(scr.left()+insets[0],scr.center().y-span/2.)}
         else{egui::pos2(scr.center().x-span/2.,scr.top()+insets[1])};
     let playing=crate::phantom::music_status(ctx).starts_with("Playing:");
-    let connected=!ed.mcp.clients().is_empty();
+    let clients=ed.mcp.clients();
+    let connected=!clients.is_empty();
+    let mesh_active=clients.iter().any(|c|ed.mcp.genesis_team.location(&c.name)=="RuMeshier");
     let mut hide=false;
     let mut minimize=false;
     let mut music=false;
@@ -145,10 +150,10 @@ fn notch(ed:&mut Editor,ctx:&Context,s:&mut State,studio:bool) {
                         p.rect_filled(Rect::from_center_size(c+egui::vec2((b as f32-2.)*4.,0.),egui::vec2(2.,h)),1.,Color32::WHITE);}
                     if crate::royal_glass::animated(){ctx.request_repaint_after(Duration::from_millis(100));}
                 }else{
-                    crate::royal_glass::paint_icon(&p,tile.shrink(7.),icon,Color32::from_gray(225));
+                    crate::royal_glass::paint_icon(&p,tile.shrink(7.),if i==3 && mesh_active {"package"}else{icon},Color32::from_gray(225));
                 }
                 if i==3{p.circle_filled(c+egui::vec2(10.,-10.),2.5,if connected{Color32::LIGHT_GREEN}else{Color32::GRAY});}
-                if hit.on_hover_text(match i{0=>"Hide notch",1=>if studio{"Minimize Studio"}else{"Open Studio"},2=>if studio{"My camera"}else{"Performance"},3=>"MCP",_=>"Music"}).clicked(){
+                if hit.on_hover_text(match i{0=>"Hide notch",1=>if studio{"Minimize Studio"}else{"Open Studio"},2=>if studio{"My camera"}else{"Performance"},3=>if mesh_active{"AI in RuMeshier"}else{"AI in RuStudio"},_=>"Music"}).clicked(){
                     match i{0=>hide=true,1=>minimize=true,2=>pov=true,3=>mcp=true,_=>music=true}
                 }
             }
@@ -161,7 +166,7 @@ fn notch(ed:&mut Editor,ctx:&Context,s:&mut State,studio:bool) {
     if pov {if studio{ed.mcp.genesis_pov=None;}else{toggle(s,App::Performance);}}
     if mcp {
         if studio {ed.mcp.panel_open=!ed.mcp.panel_open;}
-        else {toggle(s,App::Agents);}
+        else {toggle(s,App::Organize);}
     }
     if music {if studio{s.music_panel=!s.music_panel;}else{toggle(s,App::Music);}}
     if studio && s.music_panel && s.page==Page::Studio {
@@ -184,6 +189,8 @@ fn paint_wallpaper(ctx: &Context,p: &egui::Painter,r: Rect,s: &mut State) {
         let fallback = if portrait { include_bytes!("../assets/genesis-portrait.jpg").as_slice() }
             else { include_bytes!("../assets/genesis-landscape.jpg").as_slice() };
         let data = custom.as_ref().and_then(|p|std::fs::read(p).ok());
+        s.gif_frames = data.as_deref().and_then(decode_wallpaper_gif).map(std::sync::Arc::new);
+        s.gif_index=0;s.gif_next=ctx.input(|i|i.time);
         let decoded = data.as_deref().and_then(|b|image::load_from_memory(b).ok())
             .or_else(||image::load_from_memory(fallback).ok());
         s.wallpaper = decoded.map(|img|{
@@ -191,6 +198,18 @@ fn paint_wallpaper(ctx: &Context,p: &egui::Painter,r: Rect,s: &mut State) {
             let ci=egui::ColorImage::from_rgba_unmultiplied([img.width() as usize,img.height() as usize],img.as_raw());
             (id,ctx.load_texture(filename,ci,egui::TextureOptions::LINEAR))
         });
+    }
+    if let (Some(frames),Some((_,tex)))=(&s.gif_frames,&mut s.wallpaper) {
+        if s.page==Page::Desktop && crate::royal_glass::animated() {
+            let now=ctx.input(|i|i.time);
+            if now>=s.gif_next {
+                let (frame,delay)=&frames[s.gif_index];
+                tex.set(frame.clone(),egui::TextureOptions::LINEAR);
+                s.gif_index=(s.gif_index+1)%frames.len();
+                s.gif_next=now+delay;
+            }
+            ctx.request_repaint_after(Duration::from_secs_f64((s.gif_next-now).max(0.05)));
+        }
     }
     p.rect_filled(r,0.,Color32::BLACK);
     if let Some((_,tex))=&s.wallpaper {
@@ -202,9 +221,30 @@ fn paint_wallpaper(ctx: &Context,p: &egui::Painter,r: Rect,s: &mut State) {
     }
     p.rect_filled(r,0.,Color32::from_black_alpha((s.dim.clamp(0.,0.9)*255.) as u8));
 }
+fn decode_wallpaper_gif(bytes:&[u8])->Option<Vec<(egui::ColorImage,f64)>> {
+    use image::{AnimationDecoder,ImageDecoder};
+    if bytes.len()>2*1024*1024 || !bytes.starts_with(b"GIF") {return None;}
+    let decoder=image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let (w,h)=decoder.dimensions();
+    if w>512 || h>512 {return None;}
+    let mut frames=Vec::new();
+    let mut budget=0usize;
+    for f in decoder.into_frames() {
+        if frames.len()>=60 {return None;}
+        let f=f.ok()?;
+        let (n,d)=f.delay().numer_denom_ms();
+        let delay=(n as f64/d.max(1) as f64/1000.).clamp(0.15,10.);
+        let img=image::DynamicImage::ImageRgba8(f.into_buffer()).thumbnail(320,320).to_rgba8();
+        budget+=img.as_raw().len();
+        if budget>8*1024*1024{return None;}
+        frames.push((egui::ColorImage::from_rgba_unmultiplied([img.width() as usize,img.height() as usize],img.as_raw()),delay));
+    }
+    if frames.len()>1 {Some(frames)} else {None}
+}
 fn open_studio(s: &mut State) {
     s.page=Page::Studio;
     s.wallpaper=None;
+    s.gif_frames=None;
     rs::set_genesis_minimized(false);
 }
 fn toggle(s: &mut State,a: App) {
@@ -221,6 +261,7 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
         rs::set_setup_done(true);
         rs::set_mobile_ui_session(true);
         State { page:Page::Boot,started:now,reveal:None,window:None,maximized:false,wallpaper:None,
+            gif_frames:None,gif_index:0,gif_next:0.,
             dim:rs::saved_value("genesis_dim").and_then(|v|v.as_f64()).unwrap_or(0.36) as f32,selected:None,
             notch_hidden:false,notch_progress:0.,notch_at:now,notch_studio:false,music_panel:false,
             welcome_until:0.,setup:!rs::saved_value("genesis_setup_v06").and_then(|v|v.as_bool()).unwrap_or(false),
@@ -275,7 +316,7 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
     p.text(at,egui::Align2::RIGHT_BOTTOM,clock.format("%a, %d %b").to_string(),FontId::proportional(12.),Color32::LIGHT_GRAY);
     egui::Area::new(key().with("clock")).anchor(egui::Align2::RIGHT_BOTTOM,egui::vec2(-insets[2]-16.,-insets[3]-30.))
         .interactable(false).show(ctx,|ui|{ui.label(RichText::new(clock.format("%H:%M").to_string()).strong().size(30.).color(Color32::WHITE));});
-    let size=((r.width()-32.)/8.-9.).clamp(26.,44.);
+    let size=((r.width()-32.)/10.-9.).clamp(20.,44.);
     let clock_overlap=r.width()<710.;
     egui::Area::new(key().with("taskbar"))
         .anchor(egui::Align2::CENTER_BOTTOM,egui::vec2(0.,-insets[3]-if clock_overlap{68.}else{8.}))
@@ -285,7 +326,7 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
                     ui.horizontal(|ui|{
                         ui.spacing_mut().item_spacing.x=5.;
                         if dock_icon(ui,"Studio","package",false,size){open_studio(&mut s);}
-                        for (a,icon) in [(App::Web,"world"),(App::Agents,"sparkles"),(App::Files,"folders"),(App::Music,"music"),(App::Wallpaper,"mountain"),(App::Performance,"activity"),(App::Settings,"settings")]{
+                        for (a,icon) in [(App::Web,"world"),(App::Agents,"sparkles"),(App::Meshier,"package"),(App::Organize,"activity"),(App::Files,"folders"),(App::Music,"music"),(App::Wallpaper,"mountain"),(App::Performance,"activity"),(App::Settings,"settings")]{
                             if dock_icon(ui,name(a),icon,s.window==Some(a),size){toggle(&mut s,a);}
                         }
                     });
@@ -325,9 +366,17 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
                     },
                     App::Agents => {
                         crate::phantom::status(ed,ui);
+                        let mut only=rs::ai_only_mode();
+                        if ui.checkbox(&mut only,"RuStudio AI Only").changed(){rs::set_ai_only_mode(only);}
                         presence_controls(ed,ui,&mut s);
+                        if ui.button("RuOrganize").clicked(){toggle(&mut s,App::Organize);}
                         if ui.button("MCP settings").clicked(){ed.mcp.panel_open=true;}
                     }
+                    App::Meshier => ed.mcp.genesis_team.mesh_ui(ui),
+                    App::Organize => {
+                        let clients=ed.mcp.clients().into_iter().map(|c|c.name).collect::<Vec<_>>();
+                        ed.mcp.genesis_team.organize_ui(ui,&clients);
+                    },
                     App::Music => crate::phantom::music(ui),
                     App::Performance => {crate::phantom::profiles(ui); crate::phantom::status(ed,ui);}
                     App::Files => {
@@ -352,7 +401,7 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
                             }
                             s.wallpaper=None;
                         }
-                        ui.label("Static photos: JPG, PNG, WebP. Video playback is not supported in this build.");
+                        ui.label("JPG, PNG and small GIFs. GIF animation pauses in Studio and low-power profiles; oversized GIFs use a static frame.");
                     }
                 }
             });
@@ -376,13 +425,22 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
 fn presence_controls(ed: &mut Editor,ui: &mut Ui,s: &mut State){
     let clients=ed.mcp.clients();
     if clients.is_empty(){ui.label("No connected MCP clients.");}
+    let mut groups=std::collections::BTreeMap::<String,Vec<String>>::new();
     for client in clients {
-        ui.horizontal(|ui|{
-            ui.label(&client.name);
-            if ui.add_enabled(!ed.start.visible && ed.mcp.genesis_cameras.contains_key(&client.name),egui::Button::new("AI POV")).clicked(){
-                s.selected=Some(client.name.clone());
-                ed.mcp.genesis_pov=Some(client.name);
-                open_studio(s);
+        groups.entry(crate::genesis_team::group_name(&client.name).to_string()).or_default().push(client.name);
+    }
+    for (group, sessions) in groups {
+        egui::CollapsingHeader::new(format!("{group} · {} sessions",sessions.len())).id_salt(&group).show(ui,|ui|{
+            for id in sessions {
+                ui.horizontal_wrapped(|ui|{
+                    ui.label(&id);
+                    ui.label(ed.mcp.genesis_team.location(&id));
+                    if ui.add_enabled(!ed.start.visible && ed.mcp.genesis_cameras.contains_key(&id),egui::Button::new("AI POV")).clicked(){
+                        s.selected=Some(id.clone());
+                        ed.mcp.genesis_pov=Some(id.clone());
+                        open_studio(s);
+                    }
+                });
             }
         });
     }
