@@ -4467,6 +4467,27 @@ impl Game {
         } else {
             self.viewport_resize_pending = None;
         }
+        let mode=rustudio_render::sfe::choose_mode(if self.sfe_allowed && !playing && !bg_server && !self.show_wireframe && !rustudio_core::rustudio_settings::ai_only_mode() {
+            rustudio_core::rustudio_settings::sfe_preset()
+        } else {0});
+        if mode!=0 {
+            // Deliberately cap experimental scene target; the UI stays native resolution.
+            let (w,h)=if mode==3{(480.0,270.0)}else{(640.0,480.0)};
+            let ratio=(w/size[0] as f32).min(h/size[1] as f32).min(1.0);
+            size=size.map(|n| (n as f32*ratio).round().max(1.0) as u32);
+        }
+        let pose=(self.cam.pos,self.cam.forward(),self.doc.id,self.doc.revision);
+        let cut=self.sfe_pose.is_some_and(|old|old.0.distance(pose.0)>50. || old.1.dot(pose.1)<0.70 || old.2!=pose.2 || old.3.abs_diff(pose.3)>32);
+        self.sfe_pose=(mode!=0).then_some(pose);
+        if let (Some(r),Some(rs))=(self.renderer.as_mut(),self.render_state.as_ref()) {
+            if cut {r.sfe_reset(rs);}
+            if let Some(id)=r.sfe_pending(rs,mode,self.doc.id,size) {
+                painter.image(id,rect,Rect::from_min_max(Pos2::ZERO,Pos2::new(1.0,1.0)),Color32::WHITE);
+                self.viewport_drawn=true;
+                ctx.request_repaint();
+                return;
+            }
+        }
         let (globals, postfx, lights, shadows, sun_cascades) = {
             let _l = rustudio_core::bench::scope("lighting");
             self.frame_lighting_opts(rrect, !bg_server, quality)
@@ -4558,6 +4579,13 @@ impl Game {
             }
             _ => None,
         };
+        let tex=if mode!=0 && tex.is_some() {
+            ctx.request_repaint();
+            match (self.renderer.as_mut(),self.render_state.as_ref()) {
+                (Some(r),Some(rs))=>r.sfe_native(rs,mode,self.doc.id).or(tex),
+                _=>tex,
+            }
+        }else{tex};
         drop(vp_render);
         if let Some(start) = draw_start {
             self.quality_cpu_ms = start.elapsed().as_secs_f32() * 1_000.0;
@@ -6308,6 +6336,23 @@ impl Game {
             immediate_shadows: false, sun_cascades, lines: &[], sky: true,
             water: self.water_waves, clouds: None, probe: None, wireframe: false, adorn: &[],
         })
+    }
+
+    /// Fresh GPU thumbnail from an independent edit camera, not the UI or Android screen.
+    pub fn serena_camera_capture(&mut self, ctx:&egui::Context, camera:rustudio_render::camera::Camera) -> Option<(u32,u32,Vec<u8>)> {
+        const SLOT:u64=0x534552454e41;
+        if self.is_playing() || self.renderer.is_none() || self.render_state.is_none() {return None;}
+        self.scene.sync(&mut self.doc);
+        self.sync_view_draws(ctx);
+        if !self.draw_cache.waiting.is_empty() || self.draw_cache.has_deferred() || self.assets.busy() || self.textures.decoding() || self.materials_busy() {
+            return None;
+        }
+        let rendered=self.camera_monitor(camera,SLOT).is_some();
+        let renderer=self.renderer.as_mut()?;
+        let rs=self.render_state.as_ref()?;
+        let result=if rendered {renderer.read_monitor_frame(rs,SLOT)} else {None};
+        renderer.drop_extra_viewport(rs,SLOT);
+        result
     }
 
     fn frame_lighting_opts(

@@ -51,6 +51,7 @@ jobs:
           [dependencies]
           egui = "0.36"
           image = { version = "0.25", default-features = false, features = ["png"] }
+          serde = { version = "1", features = ["derive"] }
           serde_json = "1"
           sha2 = "0.10"
           TOML
@@ -97,8 +98,8 @@ jobs:
           echo "ANDROID_NDK_HOME=$SDK/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - name: Build signed ARM32, ARM64 and Universal APKs
         env:
-          ANDROID_VERSION_NAME: '0.8.0-beta.2-dev.1'
-          ANDROID_VERSION_CODE: '80004'
+          ANDROID_VERSION_NAME: '0.8.0-beta.2-dev.2'
+          ANDROID_VERSION_CODE: '80005'
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -122,15 +123,15 @@ jobs:
           mkdir -p dist
           sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
           for abi in armeabi-v7a arm64-v8a universal; do
-            apk="target/android/rustudio-0.8.0-beta.2-dev.1-$abi.apk"
+            apk="target/android/rustudio-0.8.0-beta.2-dev.2-$abi.apk"
             test -s "$apk"
             "$sdk/build-tools/35.0.0/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/cert-$abi.txt"
             "$sdk/build-tools/35.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
             grep -F "package: name='id.rureseruas.serena'" "$RUNNER_TEMP/badging.txt"
-            grep -F "versionName='0.8.0-beta.2-dev.1'" "$RUNNER_TEMP/badging.txt"
-            grep -F "versionCode='80004'" "$RUNNER_TEMP/badging.txt"
+            grep -F "versionName='0.8.0-beta.2-dev.2'" "$RUNNER_TEMP/badging.txt"
+            grep -F "versionCode='80005'" "$RUNNER_TEMP/badging.txt"
             grep -F "application-label:'RuReseruas Serena'" "$RUNNER_TEMP/badging.txt"
-            cp "$apk" "dist/RuReseruas-Serena-v0.8.0-beta.2-dev.1-$abi.apk"
+            cp "$apk" "dist/RuReseruas-Serena-v0.8.0-beta.2-dev.2-$abi.apk"
           done
           for abi in arm64-v8a universal; do
             diff <(grep 'certificate SHA-256 digest' "$RUNNER_TEMP/cert-armeabi-v7a.txt") <(grep 'certificate SHA-256 digest' "$RUNNER_TEMP/cert-$abi.txt")
@@ -139,7 +140,7 @@ jobs:
           import zipfile, struct, hashlib
           libraries = {}
           for variant, expected in [('armeabi-v7a', {'armeabi-v7a'}), ('arm64-v8a', {'arm64-v8a'}), ('universal', {'armeabi-v7a','arm64-v8a'})]:
-              with zipfile.ZipFile('dist/RuReseruas-Serena-v0.8.0-beta.2-dev.1-'+variant+'.apk') as z:
+              with zipfile.ZipFile('dist/RuReseruas-Serena-v0.8.0-beta.2-dev.2-'+variant+'.apk') as z:
                   assert z.testzip() is None
                   names = z.namelist()
                   assert 'classes.dex' in names and 'assets/resources/api-dump.json' in names
@@ -159,6 +160,6 @@ jobs:
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: RuReseruas-Serena-v0.8.0-beta.2-dev.1-all-ARM
+          name: RuReseruas-Serena-v0.8.0-beta.2-dev.2-all-ARM
           path: dist/
           if-no-files-found: error

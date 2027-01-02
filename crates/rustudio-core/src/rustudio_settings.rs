@@ -2003,6 +2003,13 @@ pub fn set_diablo_mode() {
     set("rureseruas_ai_only", None);
     flush();
 }
+pub fn sfe_preset() -> u8 {
+    if !diablo_mode() {return 0;}
+    saved("serena_sfe_preset").and_then(|v|v.as_u64()).unwrap_or(0).min(5) as u8
+}
+pub fn set_sfe_preset(mode:u8) {
+    if diablo_mode() {set("serena_sfe_preset",Some(Value::from(mode.min(5))));flush();}
+}
 pub fn set_phantom_profile(profile: PhantomProfile) {
     set("rureseruas_profile", Some(Value::String(profile.label().into())));
     set("rureseruas_ai_only", (profile == PhantomProfile::Phantom).then_some(Value::Bool(true)));

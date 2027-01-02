@@ -26,15 +26,15 @@ pub fn profiles(ui: &mut egui::Ui) {
         ui.label(RichText::new("DIABLO MODE · active FPS follows limits; idle viewport capped at 15 FPS; decorative animations disabled").small());
         ui.separator();
         ui.label("Serena Frame Engine (SFE)");
-        ui.label("Off · native rendering");
-        ui.add_enabled_ui(false, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for preset in ["Instant", "Default", "Minimum", "Maximum", "Breakers"] {
-                    let _ = ui.button(preset);
-                }
-            });
+        let mut mode=rs::sfe_preset();
+        ui.horizontal_wrapped(|ui| {
+            for (i,preset) in ["Off", "Instant", "Default", "Minimum", "Maximum", "Breakers"].into_iter().enumerate() {
+                if ui.selectable_label(mode==i as u8,preset).clicked() {mode=i as u8;rs::set_sfe_preset(mode);ui.ctx().request_repaint();}
+            }
         });
-        ui.label(RichText::new("Unavailable: real frame generation and presentation have not passed backend validation.").small());
+        let c=rustudio_render::sfe::counters();
+        ui.label(format!("Experimental · effective preset: {} · native renders {} · generated {} · surface present returns native {} / generated {}",["Off","Instant","Default","Minimum","Maximum","Breakers"][rustudio_render::sfe::effective_mode() as usize],c[0],c[1],c[2],c[3]));
+        ui.label(RichText::new("Off by default. Scene resolution capped at 640×480 while active; upper presets require available refresh rate. Physical-device validation pending.").small());
         return;
     }
     ui.label(RichText::new(match current {

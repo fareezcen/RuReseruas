@@ -16,6 +16,9 @@ struct State {
     reveal: Option<f64>,
     window: Option<App>,
     maximized: bool,
+    snap: i8,
+    scale: f32,
+    opacity: f32,
     wallpaper: Option<(String, egui::TextureHandle)>,
     gif_frames: Option<std::sync::Arc<Vec<(egui::ColorImage,f64)>>>,
     gif_index: usize,
@@ -249,18 +252,19 @@ fn open_studio(s: &mut State) {
 }
 fn toggle(s: &mut State,a: App) {
     s.window=if s.window==Some(a) {None} else {Some(a)};
-    s.maximized=false;
+    s.maximized=false;s.snap=0;
 }
 /// True when the shell takes the frame. A pending visual MCP request gets the
 /// existing native Studio renderer, never a second render target.
 pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
     if rustudio_core::android_ffi::is_test_loop() {return false;}
+    ed.serena_sync_project(false);
     let now=ctx.input(|i|i.time);
     let mut s=ctx.data_mut(|d|d.get_temp::<State>(key())).unwrap_or_else(||{
         crate::android_bridge::set_orientation(2);
         rs::set_setup_done(true);
         rs::set_mobile_ui_session(true);
-        State { page:Page::Boot,started:now,reveal:None,window:None,maximized:false,wallpaper:None,
+        State { page:Page::Boot,started:now,reveal:None,window:None,maximized:false,snap:0,scale:rs::saved_value("serena_ui_scale").and_then(|v|v.as_f64()).unwrap_or(1.).clamp(0.75,1.35) as f32,opacity:rs::saved_value("serena_window_opacity").and_then(|v|v.as_f64()).unwrap_or(0.86).clamp(0.6,1.) as f32,wallpaper:None,
             gif_frames:None,gif_index:0,gif_next:0.,
             dim:rs::saved_value("genesis_dim").and_then(|v|v.as_f64()).unwrap_or(0.36) as f32,selected:None,
             notch_hidden:false,notch_progress:0.,notch_at:now,notch_studio:false,music_panel:false,
@@ -284,13 +288,32 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
     if s.page==Page::Boot {
         let p=ui.painter_at(r);
         if crate::royal_glass::animated() && now-s.started<4.0 {
-            crate::royal_glass::genesis_wave(&p,r,((now-s.started) as f32).min(3.9),None);
+            p.rect_filled(r,0.,Color32::from_rgb(13,9,19));
+            let time=(now-s.started) as f32;
+            let tree=r#"       *  .  *       *
+   . *  ╱\   * .  *
+      ╱  \╱╲     .
+  * ╱╲ ╱╲ ╱  ╲ *
+     ╲ ╲╱ ╱
+       ╲ ╱
+        ║
+       ╱║╲"#;
+            p.text(r.center()-egui::vec2(0.,r.height()*0.13),egui::Align2::CENTER_CENTER,tree,
+                FontId::monospace((r.width()*0.045).clamp(12.,24.)),Color32::from_rgb(255,132,192));
+            for i in 0..22 {
+                let x=r.left()+r.width()*((i as f32*0.618+time*0.016).fract());
+                let y=r.top()+r.height()*((i as f32*0.371+time*0.15).fract());
+                p.circle_filled(egui::pos2(x,y),2.2,Color32::from_rgba_unmultiplied(255,152,204,138));
+            }
+            let alpha=((time-1.9)*1.5).clamp(0.,1.);
+            p.text(r.center()+egui::vec2(0.,r.height()*0.17),egui::Align2::CENTER_CENTER,
+                if time<2.7 {"R"}else{"S"},FontId::monospace(62.),Color32::from_white_alpha((alpha*255.) as u8));
         } else {
             paint_wallpaper(ctx,&p,r,&mut s);
-            p.text(r.center(),egui::Align2::CENTER_CENTER,"R",FontId::monospace(90.),Color32::WHITE);
+            p.text(r.center(),egui::Align2::CENTER_CENTER,"S",FontId::monospace(90.),Color32::WHITE);
         }
         p.text(egui::pos2(r.center().x,r.top()+r.height()*0.69),egui::Align2::CENTER_CENTER,
-            "RuGENESIS",FontId::proportional(29.),Color32::WHITE);
+            "SERENA",FontId::proportional(29.),Color32::WHITE);
         egui::Area::new(key().with("enter")).anchor(egui::Align2::CENTER_BOTTOM,egui::vec2(0.,-42.))
             .show(ctx,|ui|{
                 if button(ui,"ENTER RuGENESIS",true) {
@@ -346,16 +369,24 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
             let mut open=true;
             let mut minimize=false;
             let mut maximize=false;
-            let mut win=egui::Window::new(name(a)).id(key().with((name(a),s.maximized))).frame(frame())
+            let mut snap=s.snap;
+            let mut win=egui::Window::new(name(a)).id(key().with((name(a),s.maximized,s.snap))).frame(frame().fill(Color32::from_black_alpha((s.opacity*255.) as u8)))
                 .open(&mut open).resizable(true).collapsible(false)
                 .default_size(egui::vec2((r.width()*0.64).min(540.),(r.height()*0.60).max(100.)))
                 .max_size(egui::vec2((r.width()-24.).max(120.),(r.height()-80.).max(100.)))
                 .default_pos(egui::pos2(r.left()+r.width()*0.25,r.top()+24.));
             if s.maximized { win=win.fixed_rect(r.shrink2(egui::vec2(12.,48.))); }
+            else if s.snap!=0 {
+                let left=if s.snap<0 {r.left()+8.}else{r.center().x+4.};
+                win=win.fixed_rect(Rect::from_min_size(egui::pos2(left,r.top()+14.),egui::vec2((r.width()*0.5-12.).max(120.),(r.height()-92.).max(100.))));
+            }
             win.show(ctx,|ui|{
-                ui.horizontal(|ui|{
+                for font in ui.style_mut().text_styles.values_mut(){font.size*=s.scale;}
+                ui.horizontal_wrapped(|ui|{
                     if button(ui,"Minimize",false){minimize=true;}
                     if button(ui,if s.maximized {"Restore"} else {"Maximize"},false){maximize=true;}
+                    if button(ui,"Left",s.snap<0){snap=if snap<0{0}else{-1};}
+                    if button(ui,"Right",s.snap>0){snap=if snap>0{0}else{1};}
                 });
                 ui.separator();
                 match a {
@@ -384,7 +415,17 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
                         if ui.button("Project library").clicked(){ed.show_start_page();open_studio(&mut s);}
                         if ui.button("Open folder").clicked(){open_studio(&mut s);ed.request(PendingAction::OpenFolder);}
                     }
-                    App::Settings => setup_ui(ui,&mut s),
+                    App::Settings => {
+                        ui.label("Serena Desktop");
+                        if ui.add(egui::Slider::new(&mut s.scale,0.75..=1.35).text("Window text scale")).changed(){
+                            rs::set("serena_ui_scale",Some(serde_json::json!(s.scale)));rs::flush();
+                        }
+                        if ui.add(egui::Slider::new(&mut s.opacity,0.6..=1.).text("Window opacity")).changed(){
+                            rs::set("serena_window_opacity",Some(serde_json::json!(s.opacity)));rs::flush();
+                        }
+                        if ui.button("Reset desktop appearance").clicked(){s.scale=1.;s.opacity=0.86;rs::set("serena_ui_scale",None);rs::set("serena_window_opacity",None);rs::flush();}
+                        setup_ui(ui,&mut s);
+                    },
                     App::Wallpaper => {
                         if ui.add(egui::Slider::new(&mut s.dim,0.0..=0.9).text("Dark overlay")).changed(){
                             rs::set("genesis_dim",Some(serde_json::json!(s.dim)));rs::flush();
@@ -405,8 +446,10 @@ pub fn shell(ed: &mut Editor,ui: &mut Ui,ctx: &Context) -> bool {
                     }
                 }
             });
-            if minimize || !open {s.window=None;s.maximized=false;}
-            if maximize{s.maximized=!s.maximized;}
+            if minimize || !open {s.window=None;s.maximized=false;s.snap=0;}
+            else if maximize{s.maximized=!s.maximized;s.snap=0;}
+            else if snap!=s.snap{s.snap=snap;s.maximized=false;}
+            ed.serena_sync_project(false);
         }
         if let Some(start)=s.reveal {
             let elapsed=(now-start) as f32;
@@ -453,6 +496,13 @@ fn presence_controls(ed: &mut Editor,ui: &mut Ui,s: &mut State){
 // saved project mutations. Unknown identity is the transport's client label.
 pub fn paint_presence(ed:&Editor,p:&egui::Painter,r:Rect) {
     if ed.game.is_playing() || rs::ai_only_mode() {return;}
+    let mode=rustudio_render::sfe::effective_mode();
+    if mode!=0 {
+        let f=rustudio_render::sfe::rates();
+        let text=format!("SFE EXP · Native {:.0}/s · Generated {:.0}/s · Present {:.0}/s",f[0],f[1],f[2]+f[3]);
+        let at=r.left_top()+egui::vec2(12.,12.);
+        p.text(at,egui::Align2::LEFT_TOP,text,FontId::monospace(10.),Color32::from_rgb(255,143,203));
+    }
     let t=(p.ctx().input(|i|i.time)*15.).floor() as f32 / 15.;
     let online:std::collections::HashSet<_>=ed.mcp.clients().into_iter().map(|c|c.name).collect();
     for (i,(name,cam)) in ed.mcp.genesis_cameras.iter().enumerate() {
@@ -475,6 +525,15 @@ pub fn paint_presence(ed:&Editor,p:&egui::Painter,r:Rect) {
             let v=face.iter().map(|&n|points[n]).collect();
             painter.add(egui::Shape::convex_polygon(v,Color32::from_rgba_unmultiplied(12+j as u8*8,12+j as u8*8,15+j as u8*8,185),
                 egui::Stroke::new(0.9,Color32::from_gray(170))));
+        }
+        let face=center+front*1.03;
+        if (ed.game.cam.pos-face).dot(cam.forward())>0. {
+            for eye in [face-right*0.42+up*0.16,face+right*0.42+up*0.16] {
+                if let Some(e)=ed.game.cam.project(r,eye){painter.circle_filled(e,3.8,Color32::from_rgb(255,95,175));painter.circle_filled(e,1.5,Color32::WHITE);}
+            }
+        }
+        if let (Some(a),Some(b))=(ed.game.cam.project(r,center+front),ed.game.cam.project(r,center+cam.forward()*4.0)) {
+            painter.line_segment([a,b],egui::Stroke::new(1.4,Color32::from_rgb(255,95,175)));
         }
         let top=points.iter().map(|p|p.y).fold(f32::INFINITY,f32::min);
         painter.text(egui::pos2(c.x,top-3.),egui::Align2::CENTER_BOTTOM,name,FontId::proportional(11.),Color32::WHITE);

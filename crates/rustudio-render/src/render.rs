@@ -8325,6 +8325,8 @@ struct SurfaceSlot {
 }
 
 pub struct Renderer {
+    sfe: Option<crate::sfe::Engine>,
+    sfe_failed: Option<(u8,[u32;2])>,
     water_clock: crate::water::WaterClock,
     /// The viewport's passes per sample count (`sample_slot`), each built
     /// on first use (`ensure_pipelines`): a frame needs the set for its
@@ -9812,6 +9814,8 @@ impl Renderer {
             line_cap,
             target: None,
             texture_id: None,
+            sfe: None,
+            sfe_failed: None,
             extra_viewports: HashMap::new(),
             preserve_shadow_cache: false,
             cull_scratch: CullScratch::default(),
@@ -13481,6 +13485,43 @@ impl Renderer {
         };
         reshade.encode(rs, encoder, &mut self.reshade_view, &t.display, &t.display_view, &t.depth, lens);
         crate::gpu_timing::mark(encoder, "gpu: reshade");
+    }
+
+    /// Offscreen monitor readback, without changing the owner's selected view.
+    pub fn read_monitor_frame(&mut self, rs: &egui_wgpu::RenderState, slot: u64) -> Option<(u32,u32,Vec<u8>)> {
+        self.finish_frame(rs);
+        crate::render_thread::wait();
+        if !self.extra_viewports.contains_key(&slot) { return None; }
+        self.swap_monitor_target(slot);
+        let receiver = self.read_frame_async(rs);
+        self.swap_monitor_target(slot);
+        let rx=receiver?;
+        rs.device.poll(wgpu::PollType::Wait {submission_index:None,timeout:Some(std::time::Duration::from_secs(2))}).ok()?;
+        rx.recv_timeout(std::time::Duration::from_millis(200)).ok()?.ok()
+    }
+
+    pub fn sfe_reset(&mut self, rs: &egui_wgpu::RenderState) {
+        if let Some(engine)=self.sfe.take() { engine.free(rs); }
+        crate::sfe::clear_present_hint();
+    }
+
+    pub fn sfe_pending(&mut self, rs:&egui_wgpu::RenderState, mode:u8, document:u64, size:[u32;2]) -> Option<egui::TextureId> {
+        if mode==0 {self.sfe_failed=None;self.sfe_reset(rs);}
+        else if self.sfe.as_ref().is_some_and(|e| !e.matches(size,mode,document)) {self.sfe_reset(rs);}
+        self.sfe.as_mut()?.pending(rs,self.texture_id?)
+    }
+    pub fn sfe_native(&mut self, rs:&egui_wgpu::RenderState, mode:u8, document:u64) -> Option<egui::TextureId> {
+        let id=self.texture_id?;
+        if mode==0 { self.sfe_reset(rs); return Some(id); }
+        self.finish_frame(rs); crate::render_thread::wait();
+        let size=self.target.as_ref()?.size;
+        if self.sfe.as_ref().is_some_and(|e| !e.matches(size,mode,document)) {self.sfe_reset(rs);}
+        if self.sfe.is_none() && self.sfe_failed!=Some((mode,size)) {
+            self.sfe=crate::sfe::Engine::new(rs,size,mode,document);
+            if self.sfe.is_none(){self.sfe_failed=Some((mode,size));}
+        }
+        let Some(engine)=self.sfe.as_mut() else {crate::sfe::mark_unavailable();return Some(id);};
+        Some(engine.native(rs,&self.target.as_ref()?.display,id))
     }
 
     /// The pixel dimensions of the current viewport display target, if rendered.
@@ -18504,6 +18545,7 @@ impl Renderer {
     /// `TextureCache`, `DrawCache`, `clothing_meshes`, `wrap_meshes`) so no
     /// stale mesh/texture indices are reused.
     pub fn reset_for_new_place(&mut self, rs: &egui_wgpu::RenderState) {
+        self.sfe_reset(rs);
         crate::render_thread::wait();
         self.clear_layered_items();
         self.vf.clear_all(rs);

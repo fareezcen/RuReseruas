@@ -26,6 +26,12 @@ pub fn install() {
 
 fn observe(stage: PresentStage, window: &winit::window::Window, render_state: &egui_wgpu::RenderState) {
     let frame = crate::present_trace::stage(&stage, render_state);
+    if matches!(stage,PresentStage::Presented) {
+        if let Some(mhz)=window.current_monitor().and_then(|m|m.refresh_rate_millihertz()) {
+            rustudio_render::sfe::set_refresh_mhz(mhz);
+        }
+        rustudio_render::sfe::present_returned();
+    }
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
     if matches!(stage, PresentStage::Present) {
         wayland::before_present(window, frame);

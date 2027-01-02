@@ -3148,6 +3148,7 @@ impl Editor {
         }
         let painter = ui.painter_at(rect);
         self.game.show_wireframe = self.show_wireframe && !self.clean_view;
+        self.game.sfe_allowed=!self.mcp.has_urgent_work() && !self.mcp.needs_visual_frame() && !inspecting_pixel;
         if immersive {
             // Render at the real viewport's physical size (respecting user
             // Performance resolution, bypassing any device/test size override),
@@ -3160,6 +3161,7 @@ impl Editor {
         } else {
             self.game.draw_world(&ctx, &painter, rect, lines, self.harness.run.started, dt);
         }
+        self.game.sfe_allowed=false;
         self.hud.viewport_drawn |= self.game.viewport_drawn;
         self.hud.viewport_layer = Some(resp.layer_id);
 

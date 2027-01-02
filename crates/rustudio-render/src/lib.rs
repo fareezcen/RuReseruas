@@ -14,6 +14,7 @@
 rustudio_core::isolate_tests!();
 
 pub mod quality;
+pub mod sfe;
 pub mod ui_blur;
 pub mod postfx;
 #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]

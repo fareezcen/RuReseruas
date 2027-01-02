@@ -365,6 +365,14 @@ pub struct Mcp {
     pub(crate) genesis_visual_owner: Option<String>,
     pub(crate) genesis_rendered_frame: Option<u64>,
     genesis_seen: std::collections::HashMap<String, Instant>,
+    genesis_capture_at: Option<Instant>,
+    serena_queue: VecDeque<(u64,Job)>,
+    #[cfg(target_os="android")]
+    serena_scope: Option<(u64,Option<PathBuf>)>,
+    #[cfg(target_os="android")]
+    serena_checkpoint_at: Option<Instant>,
+    #[cfg(target_os="android")]
+    serena_checkpoint_text: String,
     pub(crate) last_ai_contact: Instant,
     next_id: u64,
     /// The person allowed every call until the window closes.
@@ -413,6 +421,14 @@ impl Default for Mcp {
             genesis_visual_owner: None,
             genesis_rendered_frame: None,
             genesis_seen: Default::default(),
+            genesis_capture_at: None,
+            serena_queue: VecDeque::new(),
+            #[cfg(target_os="android")]
+            serena_scope: None,
+            #[cfg(target_os="android")]
+            serena_checkpoint_at: None,
+            #[cfg(target_os="android")]
+            serena_checkpoint_text: String::new(),
             last_ai_contact: Instant::now(),
             next_id: 1,
             allow_all: false,
@@ -530,7 +546,7 @@ impl Mcp {
     /// True when MCP has an active transport or pending work that should keep
     /// being serviced while the window is hidden or Android is suspended.
     pub fn is_background_active(&self) -> bool {
-        if self.wanted() || !self.pending.is_empty() || !self.confirm.is_empty() {
+        if self.wanted() || !self.pending.is_empty() || !self.confirm.is_empty() || !self.serena_queue.is_empty() {
             return true;
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -556,7 +572,7 @@ impl Mcp {
     }
 
     pub fn has_urgent_work(&self) -> bool {
-        if !self.pending.is_empty() {
+        if !self.pending.is_empty() || !self.serena_queue.is_empty() {
             return true;
         }
         #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -756,6 +772,8 @@ impl Mcp {
         self.genesis_pov = None;
         self.genesis_visual_owner = None;
         // Calls still queued or running get an answer.
+        let queued=std::mem::take(&mut self.serena_queue);
+        for (_,job) in queued {let act=self.log_start(&job);let r=ToolResult::error("MCP server was turned off");self.log_end(act,&r);self.deliver_reply(job.reply,r);}
         let pending = std::mem::take(&mut self.pending);
         for p in pending {
             let result = ToolResult::error("rustudio's MCP server was turned off");
@@ -835,7 +853,7 @@ impl Mcp {
 
     /// Calls still running or waiting for the person to allow them.
     pub(crate) fn has_work(&self) -> bool {
-        !self.pending.is_empty() || !self.confirm.is_empty()
+        !self.pending.is_empty() || !self.confirm.is_empty() || !self.serena_queue.is_empty()
     }
 }
 
@@ -852,8 +870,60 @@ impl From<ToolResult> for Step {
 }
 
 impl crate::app::Editor {
+    #[cfg(target_os="android")]
+    pub(crate) fn serena_sync_project(&mut self,force:bool){
+        use sha2::{Digest,Sha256};
+        if self.game.is_playing() {return;}
+        let doc=&self.game.doc;
+        let scope=doc.cloud.as_ref().filter(|c|c.place_id!=0).map(|c|format!("cloud:{}",c.place_id))
+            .or_else(||doc.path.as_ref().map(|p|format!("file:{}",p.to_string_lossy())));
+        let path=scope.and_then(|scope|rustudio_core::android_ffi::files_dir().map(|base|
+            base.join("serena-projects").join(format!("{:x}.json",Sha256::digest(scope.as_bytes())))));
+        let new=(doc.id,path);
+        if self.mcp.serena_scope.as_ref()!=Some(&new) {
+            let same_document=self.mcp.serena_scope.as_ref().is_some_and(|old|old.0==new.0);
+            self.serena_save_checkpoint(true);
+            if !same_document {
+                self.mcp.genesis_team=crate::genesis_team::Team::default();
+                if let Some(path)=&new.1 {
+                    if let Ok(meta)=std::fs::metadata(path) {
+                        if meta.len()<=8_000_000 {
+                            if let Ok(text)=std::fs::read_to_string(path) {
+                                if let Ok(val)=serde_json::from_str(&text) {
+                                    match crate::genesis_team::Team::restore(val) {
+                                        Ok(team)=>self.mcp.genesis_team=team,
+                                        Err(e)=>log::warn!("Serena checkpoint rejected: {e}"),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            self.mcp.serena_scope=Some(new);
+            self.mcp.serena_checkpoint_text.clear();
+        }
+        self.serena_save_checkpoint(force);
+    }
+    #[cfg(target_os="android")]
+    fn serena_save_checkpoint(&mut self,force:bool) {
+        if !force && self.mcp.serena_checkpoint_at.is_some_and(|at|at.elapsed()<Duration::from_secs(2)) {return;}
+        self.mcp.serena_checkpoint_at=Some(Instant::now());
+        let Some(path)=self.mcp.serena_scope.as_ref().and_then(|(_,p)|p.clone()) else{return;};
+        let text=self.mcp.genesis_team.checkpoint().to_string();
+        if text.len()>8_000_000 {log::warn!("Serena checkpoint exceeded storage budget");return;}
+        if text==self.mcp.serena_checkpoint_text {return;}
+        let Some(parent)=path.parent() else{return;};
+        let tmp=path.with_extension("tmp");
+        if std::fs::create_dir_all(parent).and_then(|_|std::fs::write(&tmp,&text)).and_then(|_|std::fs::rename(&tmp,&path)).is_ok(){
+            self.mcp.serena_checkpoint_text=text;
+        }else{log::warn!("Serena project checkpoint write failed");}
+    }
+
     /// The MCP server's frame: settings, listening, calls, pending work.
     pub fn mcp_tick(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os="android")]
+        self.serena_sync_project(false);
         let keep = crate::layout_store::enabled(&self.harness);
         self.mcp.init(keep);
         #[cfg(not(target_arch = "wasm32"))]
@@ -928,8 +998,21 @@ impl crate::app::Editor {
         if let Some(w) = &mut self.mcp.web {
             jobs.extend(w.drain_jobs());
         }
+        // Bounded FIFO provides backpressure without reordering dependent
+        // writes. The editor thread is the sole writer; Diablo raises the
+        // dispatch budget, not the number of conflicting document writers.
         for job in jobs {
+            if self.mcp.serena_queue.len()>=128 {
+                let act=self.mcp.log_start(&job);
+                self.mcp_finish(job.reply,act,ToolResult::error("MCP busy: queue full; retry after backoff"));
+            }else{self.mcp.serena_queue.push_back((self.game.doc.id,job));}
+        }
+        let budget=if rustudio_core::rustudio_settings::diablo_mode(){12}else{6};
+        for _ in 0..budget {
+            let Some((document,job))=self.mcp.serena_queue.pop_front() else{break;};
             let act = self.mcp.log_start(&job);
+            if document!=self.game.doc.id {self.mcp_finish(job.reply,act,ToolResult::error("Project changed while request was queued"));continue;}
+
             match self.mcp_gate(&job) {
                 Err(e) => self.mcp_finish(job.reply, act, ToolResult::error(e)),
                 Ok(true) => {
@@ -951,7 +1034,8 @@ impl crate::app::Editor {
             self.mcp.genesis_seen.retain(|_,at| at.elapsed()<Duration::from_secs(60));
             let seen=&self.mcp.genesis_seen;
             let owner=&self.mcp.genesis_visual_owner;
-            self.mcp.genesis_cameras.retain(|name,_| seen.contains_key(name)||owner.as_ref()==Some(name));
+            // Preserve up to 64 authenticated camera poses across transient disconnects.
+            let _=(seen,owner);
             if self.mcp.genesis_pov.as_ref().is_some_and(|n| !names.contains(n)||!self.mcp.genesis_cameras.contains_key(n)) {
                 self.mcp.genesis_pov = None;
             }
@@ -980,7 +1064,7 @@ impl crate::app::Editor {
                 }
             }
         }
-        if !self.mcp.pending.is_empty() {
+        if !self.mcp.pending.is_empty() || !self.mcp.serena_queue.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(16));
         } else if !self.mcp.confirm.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(250));
@@ -1008,12 +1092,69 @@ impl crate::app::Editor {
 
     /// Runs a call (allowed, confirmed).
     pub(crate) fn mcp_run(&mut self, ctx: &egui::Context, job: Job, act: u64) {
+        if job.tool=="serena_doctor" {
+            let backend=self.game.render_state.as_ref().map(|r|format!("{:?}",r.adapter.get_info().backend));
+            let result=ToolResult::json(&json!({"backend":backend,"surface_suspended":self.app_suspended,
+                "offscreen_capture_experimental":self.game.renderer.is_some() && !self.game.is_playing(),
+                "permissions":self.mcp.settings.groups,"confirm_mode":self.mcp.settings.confirm,"pending":self.mcp.pending.len(),"queue":self.mcp.serena_queue.len(),"confirmations":self.mcp.confirm.len(),
+                "sfe_requested":rustudio_core::rustudio_settings::sfe_preset(),"sfe_effective":rustudio_render::sfe::effective_mode(),
+                "sfe_counters":rustudio_render::sfe::counters(),"thermal":rustudio_core::thermal::pressure().as_str()}));
+            self.mcp_finish(job.reply,act,result);return;
+        }
+        if job.tool=="vision_capture" {
+            let result=if !cfg!(target_os="android") || !crate::genesis_team::session_valid(&job.client) {
+                ToolResult::error("Serena Android and authenticated agent identity required")
+            }else if rustudio_core::thermal::pressure()>=rustudio_core::thermal::ThermalPressure::Severe {
+                ToolResult::error("GPU capture paused due to thermal pressure")
+            }else if self.game.is_playing() || self.place_loading() || self.mcp.needs_visual_frame() {
+                ToolResult::error("Offscreen capture requires an available edit scene with no competing visual request")
+            }else if self.mcp.genesis_capture_at.is_some_and(|at|at.elapsed()<Duration::from_millis(750)) {
+                ToolResult::error("Vision is rate limited; retry in one second")
+            }else if self.mcp.genesis_cameras.len()>=64 && !self.mcp.genesis_cameras.contains_key(&job.client) {
+                ToolResult::error("Agent camera capacity reached")
+            }else{
+                self.mcp.genesis_capture_at=Some(Instant::now());
+                let camera=self.mcp.genesis_cameras.entry(job.client.clone()).or_insert_with(||genesis_initial_camera(&self.game.cam)).clone();
+                let backend=self.game.render_state.as_ref().map(|r|format!("{:?}",r.adapter.get_info().backend));
+                let mut meta=json!({"agent":job.client,"position":camera.pos.to_array(),"yaw":camera.yaw.to_degrees(),"pitch":camera.pitch.to_degrees(),
+                    "fov":camera.fov_deg,"document":self.game.doc.id,"scene_revision":self.game.doc.revision,"backend":backend,
+                    "surface_suspended":self.app_suspended,"capture_unix_ms":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d|d.as_millis() as u64).unwrap_or(0)});
+                match self.game.serena_camera_capture(ctx,camera) {
+                    Some((w,h,rgba))=>{
+                        meta["width"]=json!(w);meta["height"]=json!(h);
+                        let mut out=std::io::Cursor::new(Vec::new());
+                        let ok=image::RgbaImage::from_raw(w,h,rgba).is_some_and(|img|image::DynamicImage::ImageRgba8(img).write_to(&mut out,image::ImageFormat::Png).is_ok());
+                        if ok {
+                            ToolResult{content:vec![json!({"type":"image","data":exec::base64(out.get_ref()),"mimeType":"image/png"}),
+                                json!({"type":"text","text":meta.to_string()})],is_error:false}
+                        }else{ToolResult::error("GPU capture PNG encoding failed")}
+                    },
+                    None=>ToolResult::error("Fresh offscreen GPU render unavailable; no cached or owner-screen fallback")
+                }
+            };
+            self.mcp_finish(job.reply,act,result);return;
+        }
+        if matches!(job.tool.as_str(),"serena_brain"|"serena_brain_write") {
+            let result=if self.game.is_playing(){ToolResult::error("Project memory is available in edit mode")}
+                else{self.mcp.genesis_team.brain(&job.client,&job.args,job.tool=="serena_brain_write")};
+            #[cfg(target_os="android")]
+            self.serena_sync_project(true);
+            self.mcp_finish(job.reply,act,result);return;
+        }
+        if job.tool=="genesis_mesh_read" {
+            let result=if matches!(job.args["action"].as_str(),Some("snapshot"|"inspect"|"list_assets")) {
+                self.mcp.genesis_team.mesh(&job.client,&job.args)
+            }else{ToolResult::error("Read-only mesh action required")};
+            self.mcp_finish(job.reply,act,result);return;
+        }
         if job.tool == "genesis_team" || job.tool == "genesis_mesh" {
             let result = if job.tool == "genesis_team" {
                 self.mcp.genesis_team.call(&job.client,&job.args)
             } else {
                 self.mcp.genesis_team.mesh(&job.client,&job.args)
             };
+            #[cfg(target_os="android")]
+            self.serena_sync_project(true);
             self.mcp_finish(job.reply,act,result);
             ctx.request_repaint();
             return;
@@ -1049,6 +1190,8 @@ impl crate::app::Editor {
             }
             if (visual || camera || job.tool=="send_input") && self.mcp.needs_visual_frame() {
                 Step::Done(ToolResult::error("Another MCP visual request is running; retry after it completes."))
+            } else if (visual || camera) && !self.game.is_playing() && self.mcp.genesis_cameras.len()>=64 && !self.mcp.genesis_cameras.contains_key(&job.client) {
+                Step::Done(ToolResult::error("Agent camera capacity reached"))
             } else if (visual || camera) && !self.game.is_playing() {
                 let prior = self.mcp.ai_camera.take();
                 self.mcp.ai_camera = Some(self.mcp.genesis_cameras.get(&job.client).cloned().unwrap_or_else(||genesis_initial_camera(&self.game.cam)));
@@ -1318,7 +1461,6 @@ mod tests {
     }
 }
 
-#[cfg(target_os = "android")]
 fn genesis_initial_camera(base:&rustudio_render::camera::Camera)->rustudio_render::camera::Camera {
     let mut c=base.clone();
     c.pos+=base.forward()*8.+base.right()*2.;

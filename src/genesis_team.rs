@@ -1,4 +1,4 @@
-//! Bounded, in-process agent coordination and CPU-only mesh workspace.
+//! Bounded, project-scoped agent coordination and CPU-only mesh workspace.
 //! Authenticated agent identity comes from the MCP transport, never tool arguments.
 use serde_json::{json, Value as J};
 use std::collections::{BTreeMap, VecDeque};
@@ -12,25 +12,27 @@ const MAX_WORKFLOW_STAGES: usize = 8;
 const MAX_VERTICES: usize = 4096;
 const MAX_TRIANGLES: usize = 8192;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 struct Agent {
     role: String,
     editor: String,
 }
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Task {
     id: u64,
     from: String,
     to: String,
     text: String,
     status: String,
+    #[serde(default)]
+    after: Option<u64>,
 }
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct WorkflowStage {
     role: String,
     text: String,
 }
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Workflow {
     stages: VecDeque<WorkflowStage>,
     active: Option<u64>,
@@ -38,7 +40,7 @@ struct Workflow {
     completed: usize,
     state: String,
 }
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Mesh {
     vertices: Vec<[f32; 3]>,
     triangles: Vec<[usize; 3]>,
@@ -65,6 +67,8 @@ pub(crate) struct Team {
     workflow_notice: String,
     snapshot: Option<(String, Vec<u8>)>,
     preview: Option<egui::TextureHandle>,
+    notes: BTreeMap<String,String>,
+    saved_assets: BTreeMap<String,BTreeMap<String,Mesh>>,
 }
 fn field<'a>(a: &'a J, k: &str) -> Result<&'a str, String> {
     a[k].as_str().filter(|s| !s.is_empty() && s.len() <= 2048).ok_or_else(|| format!("Invalid {k}"))
@@ -72,10 +76,64 @@ fn field<'a>(a: &'a J, k: &str) -> Result<&'a str, String> {
 pub(crate) fn group_name(name: &str) -> &str {
     name.rsplit_once(" · #").map_or(name, |(name, _)| name)
 }
-fn session_valid(id: &str) -> bool {
+pub(crate) fn session_valid(id: &str) -> bool {
     id.rsplit_once(" · #").is_some_and(|(_, s)| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 impl Team {
+    pub(crate) fn checkpoint(&self) -> J {
+        json!({"schema":1,"agents":self.agents,"tasks":self.tasks,"messages":self.messages,"next":self.next,"workflow":self.workflow,"notes":self.notes,"meshes":self.meshes,"saved_assets":self.saved_assets})
+    }
+    pub(crate) fn restore(v:J)->Result<Self,String>{
+        fn parse<T:serde::de::DeserializeOwned>(v:&J,k:&str)->Result<T,String>{serde_json::from_value(v[k].clone()).map_err(|e|e.to_string())}
+        if v["schema"]!=1 {return Err("Unknown checkpoint version".into());}
+        let mut t=Self::default();
+        t.agents=parse(&v,"agents")?;t.tasks=parse(&v,"tasks")?;t.messages=parse(&v,"messages")?;t.next=parse(&v,"next")?;
+        t.workflow=parse(&v,"workflow")?;t.notes=parse(&v,"notes")?;t.meshes=parse(&v,"meshes")?;
+        if v.get("saved_assets").is_some(){t.saved_assets=parse(&v,"saved_assets")?;}
+        if t.agents.len()>MAX_AGENTS || t.tasks.len()>MAX_TASKS || t.messages.len()>MAX_MESSAGES ||
+           t.notes.len()>64 || t.saved_assets.values().map(|a|a.len()).sum::<usize>()>32 || t.saved_assets.values().flat_map(|a|a.values()).any(|m|m.vertices.len()>MAX_VERTICES||m.triangles.len()>MAX_TRIANGLES||m.triangles.iter().flatten().any(|i|*i>=m.vertices.len())) || t.meshes.len()>MAX_AGENTS || t.workflow.stages.len()>MAX_WORKFLOW_STAGES ||
+           t.meshes.values().any(|m|m.vertices.len()>MAX_VERTICES||m.triangles.len()>MAX_TRIANGLES||
+               m.triangles.iter().flatten().any(|i|*i>=m.vertices.len())) {return Err("Invalid checkpoint bounds".into());}
+        // A crashed process may have applied a write before reporting completion.
+        // Recover blocked, never replay mutations automatically.
+        if t.workflow.active.is_some() || t.workflow.state=="running" {
+            t.workflow.state="blocked".into();
+            t.workflow_notice="Recovered workflow. Verify existing edits before resuming or releasing its task.".into();
+        }
+        Ok(t)
+    }
+    pub(crate) fn brain(&mut self,id:&str,a:&J,write:bool)->ToolResult{
+        if let Err(e)=self.enroll(id){return ToolResult::error(e);}
+        let action=a["action"].as_str().unwrap_or("list");
+        match action {
+            "list"|"search"=>{
+                let q=a["query"].as_str().unwrap_or("").to_lowercase();
+                ToolResult::json(&json!({"notes":self.notes.iter().filter(|(k,v)|q.is_empty()||k.to_lowercase().contains(&q)||v.to_lowercase().contains(&q)).map(|(k,v)|json!({"key":k,"text":v})).collect::<Vec<_>>()}))
+            },
+            "remember" if write=>{
+                let k=match field(a,"key"){Ok(k) if k.len()<=100=>k,_=>return ToolResult::error("Key must be 1–100 bytes")};
+                let v=match field(a,"text"){Ok(v)=>v,Err(e)=>return ToolResult::error(e)};
+                if self.notes.len()>=64 && !self.notes.contains_key(k){return ToolResult::error("Project memory full; owner may remove old notes");}
+                self.notes.insert(k.into(),v.into());
+                ToolResult::json(&json!({"saved":k}))
+            },
+            _=>ToolResult::error("Unsupported memory action or permission"),
+        }
+    }
+    pub(crate) fn brain_ui(&mut self,ui:&mut egui::Ui){
+        ui.heading("Serena Brain");
+        ui.label("Project notes · shared with authorized agents. Never store credentials.");
+        let mut remove=None;
+        egui::ScrollArea::vertical().max_height(220.).show(ui,|ui|{
+            for (key,text) in &self.notes {
+                ui.horizontal(|ui|{ui.strong(key);if ui.small_button("Delete").clicked(){remove=Some(key.clone());}});
+                ui.label(text);
+            }
+        });
+        if let Some(key)=remove{self.notes.remove(&key);}
+        if ui.button("Copy notes as JSON").clicked(){ui.ctx().copy_text(serde_json::to_string_pretty(&self.notes).unwrap_or_default());}
+    }
+
     fn enroll(&mut self, id: &str) -> Result<(), String> {
         if !session_valid(id) { return Err("Unique MCP session required; initialize with the updated Genesis relay.".into()); }
         if !self.agents.contains_key(id) {
@@ -89,15 +147,17 @@ impl Team {
         if self.messages.len() >= MAX_MESSAGES { self.messages.pop_front(); }
         self.messages.push_back(json!({"id":self.next,"from":from,"to":to,"text":text}));
     }
-    fn assign(&mut self, from: &str, to: &str, text: &str) -> Result<u64,String> {
+    fn assign(&mut self, from: &str, to: &str, text: &str) -> Result<u64,String> {self.assign_after(from,to,text,None)}
+    fn assign_after(&mut self, from:&str,to:&str,text:&str,after:Option<u64>)->Result<u64,String>{
+        if after.is_some_and(|id|!self.tasks.iter().any(|t|t.id==id)){return Err("Unknown dependency task".into());}
         if !self.agents.contains_key(to) { return Err("Unknown agent".into()); }
         if self.tasks.len() >= MAX_TASKS {
-            if let Some(i) = self.tasks.iter().position(|t| t.status == "done" || t.status == "failed") { self.tasks.remove(i); }
+            if let Some(i) = self.tasks.iter().position(|t| (t.status == "done" || t.status == "failed") && !self.tasks.iter().any(|q|q.after==Some(t.id))) { self.tasks.remove(i); }
             else { return Err("Task queue full".into()); }
         }
         self.next += 1;
         let id = self.next;
-        self.tasks.push_back(Task { id, from: from.into(), to: to.into(), text: text.into(), status: "queued".into() });
+        self.tasks.push_back(Task { id, from: from.into(), to: to.into(), text: text.into(), status: "queued".into(),after });
         self.push(from, to, text);
         Ok(id)
     }
@@ -217,16 +277,18 @@ impl Team {
             }
             "assign" => {
                 if self.agents[id].role != "Director" { return Err("Only the user-selected Director may delegate".into()); }
-                let task = self.assign(id,field(a,"to")?,field(a,"text")?)?;
+                let task = self.assign_after(id,field(a,"to")?,field(a,"text")?,a["after_task"].as_u64())?;
                 Ok(json!({"task":task}))
             }
             "workflow" => Ok(self.workflow_status()),
             "claim" => self.claim_workflow(id),
-            "tasks" => Ok(json!({"tasks":self.tasks.iter().filter(|t| t.to==id || t.from==id || self.agents[id].role=="Director").map(|t|json!({"id":t.id,"from":t.from,"to":t.to,"text":t.text,"status":t.status})).collect::<Vec<_>>()})),
+            "tasks" => Ok(json!({"tasks":self.tasks.iter().filter(|t| t.to==id || t.from==id || self.agents[id].role=="Director").map(|t|json!({"id":t.id,"from":t.from,"to":t.to,"text":t.text,"status":t.status,"after_task":t.after})).collect::<Vec<_>>()})),
             "update" => {
                 let task = a["task"].as_u64().ok_or("Missing task ID")?;
                 let status = field(a,"status")?;
                 if !["working","done","failed"].contains(&status) {return Err("Invalid status".into());}
+                let dependency=self.tasks.iter().find(|t|t.id==task&&t.to==id).ok_or("Task not assigned to this agent")?.after;
+                if status!="failed" && dependency.is_some_and(|d|!self.tasks.iter().any(|t|t.id==d&&t.status=="done")){return Err("Dependency is not complete".into());}
                 let t = self.tasks.iter_mut().find(|t| t.id==task && t.to==id).ok_or("Task not assigned to this agent")?;
                 // A lost completion response must not advance the workflow twice.
                 // Only the assigned agent may idempotently retry the same terminal update.
@@ -247,8 +309,31 @@ impl Team {
     fn mesh_inner(&mut self, id: &str, a: &J) -> Result<ToolResult,String> {
         self.enroll(id)?;
         self.agents.get_mut(id).unwrap().editor = "RuMeshier".into();
+        let action=field(a,"action")?;
+        if action=="list_assets" {
+            return Ok(ToolResult::json(&json!({"assets":self.saved_assets.get(id).map(|a|a.keys().collect::<Vec<_>>()).unwrap_or_default()})));
+        }
+        if matches!(action,"save_asset"|"load_asset"|"delete_asset"){
+            let name=field(a,"name")?;
+            if name.len()>64 {return Err("Asset name too long".into());}
+            match action {
+                "save_asset"=>{
+                    let count=self.saved_assets.values().map(|a|a.len()).sum::<usize>();
+                    let list=self.saved_assets.entry(id.into()).or_default();
+                    if (count>=32 || list.len()>=8) && !list.contains_key(name){return Err("Saved asset budget exceeded".into());}
+                    let mesh=self.meshes.get(id).filter(|m|!m.triangles.is_empty()).ok_or("No mesh to save")?;
+                    list.insert(name.into(),mesh.clone());
+                },
+                "load_asset"=>{
+                    let mesh=self.saved_assets.get(id).and_then(|a|a.get(name)).ok_or("Unknown asset")?.clone();
+                    self.meshes.insert(id.into(),mesh);
+                },
+                _=>{if let Some(list)=self.saved_assets.get_mut(id){list.remove(name);}}
+            }
+            return Ok(ToolResult::json(&json!({"asset":name,"action":action})));
+        }
         let mesh = self.meshes.entry(id.into()).or_default();
-        match field(a,"action")? {
+        match action {
             "cube" => {
                 mesh.vertices=vec![[-1.,-1.,-1.],[1.,-1.,-1.],[1.,1.,-1.],[-1.,1.,-1.],[-1.,-1.,1.],[1.,-1.,1.],[1.,1.,1.],[-1.,1.,1.]];
                 mesh.triangles=vec![[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]];
@@ -272,6 +357,51 @@ impl Team {
                 }).collect::<Result<Vec<_>,_>>()?;
                 mesh.vertices=vertices; mesh.triangles=triangles;
             }
+            "pyramid" => {
+                mesh.vertices=vec![[-1.,0.,-1.],[1.,0.,-1.],[1.,0.,1.],[-1.,0.,1.],[0.,2.,0.]];
+                mesh.triangles=vec![[0,2,1],[0,3,2],[0,1,4],[1,2,4],[2,3,4],[3,0,4]];
+            }
+            "transform" => {
+                let vec3=|key:&str,default:[f32;3]|->Result<[f32;3],String>{
+                    if a.get(key).is_none(){return Ok(default);}
+                    let xs=a[key].as_array().filter(|v|v.len()==3).ok_or("Expected three coordinates")?;
+                    let mut out=[0.;3];for i in 0..3{out[i]=xs[i].as_f64().filter(|v|v.is_finite()&&v.abs()<=10000.).ok_or("Invalid transform")? as f32;}Ok(out)
+                };
+                let offset=vec3("offset",[0.;3])?;let scale=vec3("scale",[1.;3])?;
+                if scale.iter().any(|x|x.abs()<0.00001){return Err("Scale must be nonzero".into());}
+                let mut transformed=mesh.vertices.clone();
+                for v in &mut transformed {for i in 0..3{v[i]=v[i]*scale[i]+offset[i];if !v[i].is_finite()||v[i].abs()>10000.{return Err("Transformed mesh exceeds coordinate bounds".into());}}}
+                mesh.vertices=transformed;
+                if scale[0]*scale[1]*scale[2]<0. {for t in &mut mesh.triangles {t.swap(1,2);}}
+            }
+            "extrude" => {
+                let face=a["face"].as_u64().filter(|n|*n<mesh.triangles.len() as u64).ok_or("Invalid face index")? as usize;
+                let distance=a["distance"].as_f64().filter(|n|n.is_finite()&&n.abs()>=0.00001&&n.abs()<=10000.).ok_or("Invalid distance")? as f32;
+                if mesh.vertices.len()+3>MAX_VERTICES||mesh.triangles.len()+6>MAX_TRIANGLES{return Err("Extrusion exceeds mesh budget".into());}
+                let [x,y,z]=mesh.triangles[face];let [a,b,c]=[mesh.vertices[x],mesh.vertices[y],mesh.vertices[z]];
+                let u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]];let v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+                let n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+                let len=(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]).sqrt();if len<0.00001{return Err("Degenerate face".into());}
+                let top=[a,b,c].map(|p|[p[0]+n[0]/len*distance,p[1]+n[1]/len*distance,p[2]+n[2]/len*distance]);
+                if top.iter().flatten().any(|v|!v.is_finite()||v.abs()>10000.){return Err("Extrusion exceeds coordinate bounds".into());}
+                let k=mesh.vertices.len();mesh.vertices.extend(top);
+                let [aa,bb,cc]=[k,k+1,k+2];mesh.triangles[face]=[aa,bb,cc];
+                mesh.triangles.extend([[x,y,bb],[x,bb,aa],[y,z,cc],[y,cc,bb],[z,x,aa],[z,aa,cc]]);
+            }
+            "subdivide" => {
+                if mesh.triangles.len()*4>MAX_TRIANGLES || mesh.vertices.len()+mesh.triangles.len()*3>MAX_VERTICES{return Err("Subdivision exceeds mobile mesh budget".into());}
+                let mut v=mesh.vertices.clone();let mut out=Vec::new();
+                let mut mids=BTreeMap::new();
+                for &[x,y,z] in &mesh.triangles {
+                    let mut midpoint=|a:usize,b:usize|->usize{
+                        let key=(a.min(b),a.max(b));
+                        *mids.entry(key).or_insert_with(||{let i=v.len();v.push([(v[a][0]+v[b][0])*0.5,(v[a][1]+v[b][1])*0.5,(v[a][2]+v[b][2])*0.5]);i})
+                    };
+                    let ab=midpoint(x,y);let bc=midpoint(y,z);let ca=midpoint(z,x);
+                    out.extend([[x,ab,ca],[ab,y,bc],[ca,bc,z],[ab,bc,ca]]);
+                }
+                mesh.vertices=v;mesh.triangles=out;
+            }
             "camera" => {
                 let yaw=a["yaw"].as_f64().filter(|v|v.is_finite()).ok_or("Missing yaw (radians)")?.rem_euclid(std::f64::consts::TAU) as f32;
                 let pitch=a["pitch"].as_f64().filter(|v|v.is_finite()).ok_or("Missing pitch (radians)")?.clamp(-1.57,1.57) as f32;
@@ -288,7 +418,7 @@ impl Team {
             "inspect" => return Ok(ToolResult::json(&json!({"vertices":mesh.vertices,"triangles":mesh.triangles,"yaw":mesh.yaw,"pitch":mesh.pitch}))),
             _ => return Err("Unknown mesh action".into()),
         }
-        if matches!(a["action"].as_str(), Some("cube" | "set")) { mesh.revision=mesh.revision.saturating_add(1); }
+        if matches!(a["action"].as_str(), Some("cube" | "set" | "pyramid" | "transform" | "subdivide" | "extrude")) { mesh.revision=mesh.revision.saturating_add(1); }
         Ok(ToolResult::json(&json!({"vertices":mesh.vertices.len(),"triangles":mesh.triangles.len(),"scene_revision":mesh.revision})))
     }
     pub(crate) fn obj(&self,id:&str)->Result<String,String>{
@@ -299,7 +429,9 @@ impl Team {
         Ok(out)
     }
     pub(crate) fn organize_ui(&mut self, ui:&mut egui::Ui, connected:&[String]) {
-        ui.heading("RuOrganize");
+        ui.heading("RuOrganize 2.0");
+        self.brain_ui(ui);
+        ui.separator();
         ui.label("Assign roles and tasks. Agents poll inbox/tasks; no local model is required.");
         ui.collapsing("Autonomous workflow",|ui|{
             ui.label("One stage per line: Role | task. Up to 8 stages, sequential; connected agents poll claim.");
@@ -339,7 +471,7 @@ impl Team {
                     });
                     if ui.selectable_label(self.target==id,"Target").clicked(){self.target=id.clone();}
                     if !connected.contains(&id) && ui.button("Remove").clicked(){
-                        self.agents.remove(&id); self.meshes.remove(&id);
+                        self.agents.remove(&id); self.meshes.remove(&id); self.saved_assets.remove(&id);
                         if self.target==id {self.target.clear();}
                         let mut active_failed=None;
                         for t in &mut self.tasks {if t.to==id && t.status!="done" {t.status="failed".into();if self.workflow.active==Some(t.id){active_failed=Some(t.id);}}}
@@ -536,6 +668,25 @@ mod tests {
         assert_ne!(task,retry);
         t.call_inner(a,&json!({"action":"update","task":retry,"status":"done"})).unwrap();
         assert_eq!(t.workflow.completed,1);
+    }
+    #[test]
+    fn checkpoint_restores_private_mesh_and_blocks_interrupted_workflow(){
+        let id="Agent · #aaaaaaaaaaaaaaaaaaaaaaaa";
+        let mut t=Team::default();
+        assert!(!t.mesh(id,&json!({"action":"pyramid"})).is_error);
+        assert!(!t.mesh(id,&json!({"action":"subdivide"})).is_error);
+        assert_eq!(t.meshes[id].triangles.len(),24);
+        assert!(!t.mesh(id,&json!({"action":"save_asset","name":"pyramid"})).is_error);
+        assert!(!t.mesh(id,&json!({"action":"extrude","face":0,"distance":0.5})).is_error);
+        assert_eq!(t.meshes[id].triangles.len(),30);
+        assert!(!t.mesh(id,&json!({"action":"load_asset","name":"pyramid"})).is_error);
+        assert_eq!(t.meshes[id].triangles.len(),24);
+        assert!(!t.brain(id,&json!({"action":"remember","key":"style","text":"blocky"}),true).is_error);
+        t.start_workflow("Worker | build").unwrap();t.claim_workflow(id).unwrap();
+        let recovered=Team::restore(t.checkpoint()).unwrap();
+        assert_eq!(recovered.workflow.state,"blocked");
+        assert_eq!(recovered.notes["style"],"blocky");
+        assert_eq!(recovered.meshes[id].triangles.len(),24);
     }
     #[test]
     fn solid_snapshot_is_fresh_and_camera_isolated() {
