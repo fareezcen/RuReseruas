@@ -12,11 +12,31 @@
 [![ARM](https://img.shields.io/badge/ARM-32bit%20%7C%2064bit-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases)
 [![Latest preview](https://img.shields.io/badge/Available-v0.6.0%20Ascension-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension)
 [![Next](https://img.shields.io/badge/In%20development-777%20Genesis-30B5A5?style=flat-square)](https://github.com/fareezcen/RuReseruas/pull/1)
+[![Upcoming](https://img.shields.io/badge/Coming%20soon-v0.8%20Serena%20RuReseruas-E8A5B8?style=flat-square)](#coming-soon-v08--serena-rureseruas)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-141414?style=flat-square)](LICENSE)
 
-[Download](#download) · [Choose a version](#choose-your-version) · [Features](#what-makes-rugenesis-different) · [777 — Genesis](#777--genesis) · [MCP guide](#connect-an-ai) · [Credits](#credits--license)
+[Download](#download) · [Choose a version](#choose-your-version) · [Features](#what-makes-rugenesis-different) · [777 — Genesis](#777--genesis) · [Serena v0.8](#coming-soon-v08--serena-rureseruas) · [MCP guide](#connect-an-ai) · [Credits](#credits--license)
 
 </div>
+
+---
+
+## Coming soon: v0.8 — Serena RuReseruas
+
+<div align="center">
+
+### 🌸 SERENA RURESERUAS
+**v0.8 · THE REWORK · COMING SOON**
+
+*Beyond Genesis. A new chapter begins.*
+
+</div>
+
+RuReseruas v0.8 is officially announced under the codename **Serena RuReseruas**. This upcoming milestone is planned as a major rework of the Android-first AI-native workspace, building on the foundations of RuGENESIS and the 777 — Genesis initiative.
+
+The rework will focus on refining the user experience, developer workflows, AI collaboration, stability and performance for low-end Android devices.
+
+**Launch status:** Upcoming — the release date and final feature list will be announced when ready. v0.8 is not yet available to download.
 
 ---
 
@@ -56,6 +76,7 @@ It is built for developers who want to create games on a phone — including old
 | [0.5.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.5.0-overmind) | Overmind Awakening | The original RuGENESIS desktop, RuWeb and local music | **Recommended alternative** |
 | [0.6.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension) | Ascension Awakening | Most feature-complete available release, improved notch and AI cameras | **Recommended** |
 | [0.7.0](https://github.com/fareezcen/RuReseruas/pull/1) | 777 — Genesis | Experimental multi-agent development and RuMeshier | **In development; not released** |
+| 0.8 | Serena RuReseruas | Major workspace rework | **Coming soon; not released** |
 
 If your phone struggles with decorative animations, try the Potato performance profile in v0.5/v0.6 before downgrading. Physical-device performance varies by GPU, RAM, drivers and project complexity.
 
