@@ -44,10 +44,11 @@ struct Mesh {
     triangles: Vec<[usize; 3]>,
     yaw: f32,
     pitch: f32,
+    revision: u64,
 }
 impl Default for Mesh {
     fn default() -> Self {
-        Self { vertices: Vec::new(), triangles: Vec::new(), yaw: 0.7, pitch: 0.5 }
+        Self { vertices: Vec::new(), triangles: Vec::new(), yaw: 0.7, pitch: 0.5, revision: 0 }
     }
 }
 #[derive(Default)]
@@ -272,20 +273,23 @@ impl Team {
                 mesh.vertices=vertices; mesh.triangles=triangles;
             }
             "camera" => {
-                mesh.yaw=a["yaw"].as_f64().filter(|v|v.is_finite()).ok_or("Missing yaw (radians)")?.rem_euclid(std::f64::consts::TAU) as f32;
-                mesh.pitch=a["pitch"].as_f64().filter(|v|v.is_finite()).ok_or("Missing pitch (radians)")?.clamp(-1.57,1.57) as f32;
+                let yaw=a["yaw"].as_f64().filter(|v|v.is_finite()).ok_or("Missing yaw (radians)")?.rem_euclid(std::f64::consts::TAU) as f32;
+                let pitch=a["pitch"].as_f64().filter(|v|v.is_finite()).ok_or("Missing pitch (radians)")?.clamp(-1.57,1.57) as f32;
+                mesh.yaw=yaw; mesh.pitch=pitch;
             }
             "snapshot" => {
                 let bytes=mesh.snapshot()?;
+                let metadata=json!({"renderer":"cpu-solid-orthographic","scene_revision":mesh.revision,"yaw":mesh.yaw,"pitch":mesh.pitch,"width":256,"height":256});
                 let data=crate::mcp::exec_base64_for_genesis(&bytes);
                 self.snapshot=Some((id.into(),bytes));
                 self.preview=None;
-                return Ok(ToolResult {content:vec![json!({"type":"image","data":data,"mimeType":"image/png"})],is_error:false});
+                return Ok(ToolResult {content:vec![json!({"type":"image","data":data,"mimeType":"image/png"}),json!({"type":"text","text":metadata.to_string()})],is_error:false});
             }
             "inspect" => return Ok(ToolResult::json(&json!({"vertices":mesh.vertices,"triangles":mesh.triangles,"yaw":mesh.yaw,"pitch":mesh.pitch}))),
             _ => return Err("Unknown mesh action".into()),
         }
-        Ok(ToolResult::json(&json!({"vertices":mesh.vertices.len(),"triangles":mesh.triangles.len()})))
+        if matches!(a["action"].as_str(), Some("cube" | "set")) { mesh.revision=mesh.revision.saturating_add(1); }
+        Ok(ToolResult::json(&json!({"vertices":mesh.vertices.len(),"triangles":mesh.triangles.len(),"scene_revision":mesh.revision})))
     }
     pub(crate) fn obj(&self,id:&str)->Result<String,String>{
         let m=self.meshes.get(id).filter(|m|!m.triangles.is_empty()).ok_or("No mesh to import")?;
@@ -387,17 +391,44 @@ impl Mesh {
     fn snapshot(&self)->Result<Vec<u8>,String>{
         if self.vertices.is_empty(){return Err("No geometry".into());}
         let (sy,cy)=self.yaw.sin_cos(); let (sp,cp)=self.pitch.sin_cos();
-        let points:Vec<_>=self.vertices.iter().map(|v|{let x=cy*v[0]-sy*v[2];let z=sy*v[0]+cy*v[2];[x,cp*v[1]-sp*z]}).collect();
+        // Actual model geometry projected from the authenticated agent's orbit
+        // camera; depth buffer resolves hidden surfaces without a GPU surface.
+        let points:Vec<_>=self.vertices.iter().map(|v|{
+            let x=cy*v[0]-sy*v[2]; let z=sy*v[0]+cy*v[2];
+            [x,cp*v[1]-sp*z,sp*v[1]+cp*z]
+        }).collect();
         let min=points.iter().fold([f32::INFINITY;2],|a,p|[a[0].min(p[0]),a[1].min(p[1])]);
         let max=points.iter().fold([f32::NEG_INFINITY;2],|a,p|[a[0].max(p[0]),a[1].max(p[1])]);
         let scale=220./(max[0]-min[0]).max(max[1]-min[1]).max(0.001);
-        let screen:Vec<_>=points.iter().map(|p|[(128.+(p[0]-(min[0]+max[0])*0.5)*scale).round() as i32,(128.-(p[1]-(min[1]+max[1])*0.5)*scale).round() as i32]).collect();
+        let screen:Vec<_>=points.iter().map(|p|[128.+(p[0]-(min[0]+max[0])*0.5)*scale,128.-(p[1]-(min[1]+max[1])*0.5)*scale,p[2]]).collect();
         let mut img=image::RgbImage::from_pixel(256,256,image::Rgb([18,20,24]));
+        let mut depth=vec![f32::NEG_INFINITY;256*256];
+        let edge=|a:[f32;3],b:[f32;3],x:f32,y:f32| (b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);
+        let mut work=0usize;
         for t in &self.triangles {
-            for (a,b) in [(t[0],t[1]),(t[1],t[2]),(t[2],t[0])] {
-                let [x,y]=screen[a];let [u,v]=screen[b];let n=(u-x).abs().max((v-y).abs()).max(1);
-                for i in 0..=n {let px=x+(u-x)*i/n;let py=y+(v-y)*i/n;if (0..256).contains(&px)&&(0..256).contains(&py){img.put_pixel(px as u32,py as u32,image::Rgb([90,220,200]));}}
-            }
+            let [a,b,c]=[screen[t[0]],screen[t[1]],screen[t[2]]];
+            let area=edge(a,b,c[0],c[1]);
+            if area.abs()<0.0001 {continue;}
+            let lo_x=a[0].min(b[0]).min(c[0]).floor().clamp(0.,255.) as usize;
+            let hi_x=a[0].max(b[0]).max(c[0]).ceil().clamp(0.,255.) as usize;
+            let lo_y=a[1].min(b[1]).min(c[1]).floor().clamp(0.,255.) as usize;
+            let hi_y=a[1].max(b[1]).max(c[1]).ceil().clamp(0.,255.) as usize;
+            work+=(hi_x-lo_x+1)*(hi_y-lo_y+1);
+            if work>8_000_000 {return Err("Mesh snapshot exceeded CPU raster budget; simplify geometry".into());}
+            // Camera-space triangle normal, diffuse two-sided shading.
+            let u=[b[0]-a[0],b[1]-a[1],(b[2]-a[2])*scale];
+            let v=[c[0]-a[0],c[1]-a[1],(c[2]-a[2])*scale];
+            let n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+            let len=(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]).sqrt().max(0.001);
+            let light=0.40+0.60*((n[0]*0.3-n[1]*0.4+n[2]*0.866)/len).abs().min(1.);
+            let color=image::Rgb([(100.*light) as u8,(219.*light) as u8,(200.*light) as u8]);
+            for y in lo_y..=hi_y { for x in lo_x..=hi_x {
+                let px=x as f32+0.5; let py=y as f32+0.5;
+                let w0=edge(b,c,px,py)/area; let w1=edge(c,a,px,py)/area; let w2=edge(a,b,px,py)/area;
+                if w0<0. || w1<0. || w2<0. {continue;}
+                let z=w0*a[2]+w1*b[2]+w2*c[2]; let i=y*256+x;
+                if z>depth[i] { depth[i]=z; img.put_pixel(x as u32,y as u32,color); }
+            }}
         }
         let mut out=Cursor::new(Vec::new());
         image::DynamicImage::ImageRgb8(img).write_to(&mut out,image::ImageFormat::Png).map_err(|e|e.to_string())?;
@@ -505,6 +536,23 @@ mod tests {
         assert_ne!(task,retry);
         t.call_inner(a,&json!({"action":"update","task":retry,"status":"done"})).unwrap();
         assert_eq!(t.workflow.completed,1);
+    }
+    #[test]
+    fn solid_snapshot_is_fresh_and_camera_isolated() {
+        let mut t=Team::default();
+        let a="AI · #aaaaaaaaaaaaaaaaaaaaaaaa";
+        let b="AI · #bbbbbbbbbbbbbbbbbbbbbbbb";
+        for id in [a,b] { assert!(!t.mesh(id,&json!({"action":"cube"})).is_error); }
+        let before=t.meshes[a].snapshot().unwrap();
+        assert!(!t.mesh(a,&json!({"action":"camera","yaw":1.2,"pitch":0.2})).is_error);
+        let after=t.meshes[a].snapshot().unwrap();
+        assert_ne!(before,after);
+        assert_eq!(before,t.meshes[b].snapshot().unwrap());
+        let decoded=image::load_from_memory(&after).unwrap().to_rgb8();
+        assert_ne!(*decoded.get_pixel(128,128),image::Rgb([18,20,24]));
+        assert!(!t.mesh(a,&json!({"action":"set","vertices":[[0,0,0],[1,0,0],[0,1,0]],"triangles":[[0,1,2]]})).is_error);
+        assert_eq!(t.meshes[a].revision,2);
+        assert_ne!(after,t.meshes[a].snapshot().unwrap());
     }
     #[test]
     fn two_agents_delegate_and_create_mesh() {

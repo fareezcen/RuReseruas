@@ -1947,7 +1947,7 @@ pub fn set_ai_only_mode(enabled: bool) {
 
 /// Disable Royal Glass decorative animation while retaining the UI and MCP.
 pub fn royal_potato_mode() -> bool {
-    saved("rureseruas_royal_potato").and_then(|v| v.as_bool()).unwrap_or(false)
+    diablo_mode() || saved("rureseruas_royal_potato").and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
 pub fn set_royal_potato_mode(enabled: bool) {
@@ -1987,9 +1987,21 @@ pub fn preferred_phantom_profile() -> PhantomProfile {
     if saved("rureseruas_ai_only").and_then(|v|v.as_bool()).unwrap_or(false) {return PhantomProfile::Phantom;}
     match saved("rureseruas_profile").as_ref().and_then(Value::as_str) {
         Some("Potato") => PhantomProfile::Potato,
-        Some("Overdrive") => PhantomProfile::Overdrive,
+        Some("Overdrive") | Some("Diablo") => PhantomProfile::Overdrive,
         _ => PhantomProfile::Balanced,
     }
+}
+/// Diablo uses the existing Overdrive rendering policy during active work but
+/// suppresses idle viewport work and decorative transitions. It does not
+/// bypass thermal, memory or user FPS limits.
+pub fn diablo_mode() -> bool {
+    cfg!(target_os = "android") && !saved("rureseruas_ai_only").and_then(|v| v.as_bool()).unwrap_or(false) &&
+        saved("rureseruas_profile").as_ref().and_then(Value::as_str) == Some("Diablo")
+}
+pub fn set_diablo_mode() {
+    set("rureseruas_profile", Some(Value::String("Diablo".into())));
+    set("rureseruas_ai_only", None);
+    flush();
 }
 pub fn set_phantom_profile(profile: PhantomProfile) {
     set("rureseruas_profile", Some(Value::String(profile.label().into())));
@@ -2002,7 +2014,9 @@ pub fn set_phantom_busy(busy: bool) {
 }
 pub fn phantom_frame_cap(low_ram: bool) -> Option<f32> {
     if !cfg!(target_os = "android") { return None; }
-    phantom_profile().fps_cap(PHANTOM_BUSY.load(std::sync::atomic::Ordering::Relaxed), low_ram)
+    let busy = PHANTOM_BUSY.load(std::sync::atomic::Ordering::Relaxed);
+    if diablo_mode() && !ai_only_mode() && !busy { return Some(15.); }
+    phantom_profile().fps_cap(busy, low_ram)
 }
 
 pub fn bool_default(key: &str) -> bool {

@@ -4,15 +4,39 @@ use egui::{Color32, RichText};
 use rustudio_core::rustudio_settings::{self as rs, PhantomProfile};
 
 pub fn profiles(ui: &mut egui::Ui) {
-    let current = rs::phantom_profile();
+    let mut current = rs::phantom_profile();
+    let mut diablo = rs::diablo_mode();
     ui.horizontal_wrapped(|ui| {
         for p in PhantomProfile::ALL {
-            if ui.selectable_label(current == p, p.label()).clicked() {
+            if ui.selectable_label(!diablo && current == p, p.label()).clicked() {
                 rs::set_phantom_profile(p);
+                current = p;
+                diablo = false;
                 ui.ctx().request_repaint();
             }
         }
+        #[cfg(target_os = "android")]
+        if ui.selectable_label(diablo, "Diablo").clicked() {
+            rs::set_diablo_mode();
+            diablo = true;
+            ui.ctx().request_repaint();
+        }
     });
+    if diablo {
+        ui.label(RichText::new("DIABLO MODE · active FPS follows limits; idle viewport capped at 15 FPS; decorative animations disabled").small());
+        ui.separator();
+        ui.label("Serena Frame Engine (SFE)");
+        ui.label("Off · native rendering");
+        ui.add_enabled_ui(false, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for preset in ["Instant", "Default", "Minimum", "Maximum", "Breakers"] {
+                    let _ = ui.button(preset);
+                }
+            });
+        });
+        ui.label(RichText::new("Unavailable: real frame generation and presentation have not passed backend validation.").small());
+        return;
+    }
     ui.label(RichText::new(match current {
         PhantomProfile::Potato => "Low graphics · 30 FPS ceiling · no decoration",
         PhantomProfile::Balanced => "Automatic device quality · adaptive FPS",
