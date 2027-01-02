@@ -7,7 +7,7 @@
 
 [![Classic](https://img.shields.io/badge/Classic-v0.6.0%20Ascension-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension)
 [![Serena](https://img.shields.io/badge/Serena-v0.8%20Anhilator-FF238E?style=flat-square)](#rureseruas-serena--v08)
-[![Launch target](https://img.shields.io/badge/Target%20launch-04%20Jan%202027-F02D80?style=flat-square)](docs/SERENA-ROADMAP.md)
+[![Launch target](https://img.shields.io/badge/Beta%20launch-02%20Jan%20%7C%209%20to%2010%20PM%20WIB-F02D80?style=flat-square)](docs/SERENA-ROADMAP.md)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-141414?style=flat-square)](LICENSE)
 
 [Classic downloads](#download) · [Choose a version](#choose-your-version) · [Serena](#rureseruas-serena--v08) · [MCP comparison](#mcp-rustudio-vs-diabologenesis) · [Roadmap & patch notes](docs/SERENA-ROADMAP.md)
@@ -21,7 +21,7 @@
 </tr>
 </table>
 
-Classic remains available as the original low-resource-oriented RuReseruas product line. **Serena is a separately branded edition** with a new priority: high-throughput AI development and autonomous workflows rather than optimizing primarily for low-end phones. Existing releases and downloads remain available. Separate Android package IDs, signing and side-by-side installation are implementation decisions to validate before release.
+Classic remains available as the original low-resource-oriented RuReseruas product line. **Serena is a separately branded edition** with a new priority: high-throughput AI development and autonomous workflows rather than optimizing primarily for low-end phones. Existing releases and downloads remain available. Serena uses a separate Android package ID (`id.rureseruas.serena`); signing and side-by-side installation still need verification.
 
 ---
 
@@ -34,11 +34,15 @@ Classic remains available as the original low-resource-oriented RuReseruas produ
 
 **Built for execution. Engineered for autonomy.**
 
-**Coming soon — target launch Monday, 4 January 2027 (WIB).**
+**BETA 1 LAUNCH — SATURDAY, 2 JANUARY 2027**
+
+**9:00–10:00 PM WIB (21.00–22.00 · UTC+7)**
+
+**RuReseruas Serena v0.8.0-beta.1 — powered by DiaboloGenesis.**
 
 </div>
 
-Serena is a major planned rework, not a replacement for Classic. The release target is conditional on build, integration and physical-device testing; an APK is not yet available.
+Serena is a major rework, not a replacement for Classic. Beta 1 targets tonight's launch window, subject to successful APK compilation and verification. [Track the Beta build (ARM32, ARM64, Universal)](https://github.com/fareezcen/RuReseruas/actions/runs/53287021006). Physical-device testing remains pending.
 
 | Planned area | Direction |
 | :--- | :--- |
@@ -67,7 +71,7 @@ Serena is a major planned rework, not a replacement for Classic. The release tar
 
 </div>
 
-DiaboloGenesis is Serena's **planned independent MCP infrastructure**, while Classic retains the existing inherited RuStudio MCP path. It will implement standard MCP and preserve compatible editor tools rather than replacing the protocol.
+DiaboloGenesis is Serena's **independent MCP infrastructure**, while Classic retains the existing inherited RuStudio MCP path. The [production Worker is online](https://diabologenesis.egaaajekiiz.workers.dev/health) with standard MCP transport; native device integration and full tool compatibility remain subject to testing.
 
 | Capability | RuStudio MCP — inherited baseline in Classic | DiaboloGenesis — planned for Serena |
 | :--- | :--- | :--- |
@@ -81,7 +85,7 @@ DiaboloGenesis is Serena's **planned independent MCP infrastructure**, while Cla
 | Permissions | Existing connection, tool groups and write confirmations | Scoped module/operation permissions, audit trails and stop controls |
 | Autonomy | External client drives tool calls; 777 preview has polling workflow | Persistent plan/execute/verify loop driven by compatible active AI clients or runtime |
 
-This comparison describes the inherited implementation in this repository and Serena's design targets, not an exhaustive upstream RuStudio feature comparison or a claim of measured superiority. Independent relay deployment, client compatibility and performance still need verification. MCP is not itself an AI model.
+This comparison describes the inherited implementation in this repository and Serena's design targets, not an exhaustive upstream RuStudio feature comparison or a claim of measured superiority. Independent relay deployment is live; physical-device and client compatibility and performance still need verification. MCP is not itself an AI model.
 
 ---
 
