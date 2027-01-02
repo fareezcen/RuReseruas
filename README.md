@@ -6,22 +6,22 @@
 **Two editions. Two philosophies. One ecosystem.**
 
 [![Classic](https://img.shields.io/badge/Classic-v0.6.0%20Ascension-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension)
-[![Serena](https://img.shields.io/badge/Serena-v0.8%20Anhilator-FF238E?style=flat-square)](#rureseruas-serena--v08)
-[![Launch target](https://img.shields.io/badge/Beta%20launch-02%20Jan%20%7C%209%20to%2010%20PM%20WIB-F02D80?style=flat-square)](docs/SERENA-ROADMAP.md)
+[![Serena Beta 1](https://img.shields.io/badge/Serena-v0.8.0--beta.1%20LIVE-FF238E?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1)
+[![Beta 2](https://img.shields.io/badge/Beta%202-05%20Jan%20%7C%209--11%20PM%20WIB-F02D80?style=flat-square)](#serena-beta-2--the-next-chapter)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-141414?style=flat-square)](LICENSE)
 
-[Classic downloads](#download) · [Choose a version](#choose-your-version) · [Serena](#rureseruas-serena--v08) · [MCP comparison](#mcp-rustudio-vs-diabologenesis) · [Roadmap & patch notes](docs/SERENA-ROADMAP.md)
+[Download Serena Beta 1](#download-serena-beta-1) · [Beta 2 sneak peek](#serena-beta-2--the-next-chapter) · [Classic downloads](#download) · [Choose a version](#choose-your-version) · [Serena](#rureseruas-serena--v08) · [MCP comparison](#mcp-rustudio-vs-diabologenesis) · [Roadmap & patch notes](docs/SERENA-ROADMAP.md)
 
 </div>
 
 <table>
 <tr>
 <td align="center" width="50%"><img src="assets/icons/rustudio-256.png" alt="Original RuReseruas icon" width="140"/><br/><strong>RuReseruas Classic</strong><br/>Built for the potato.<br/><a href="#download">Download Classic</a></td>
-<td align="center" width="50%"><img src="assets/branding/rureseruas-serena.webp" alt="RuReseruas Serena app icon: neon pink eye" width="140"/><br/><strong>RuReseruas Serena</strong><br/>Anhilator Edition · Built for execution.<br/><a href="docs/SERENA-ROADMAP.md">Upcoming v0.8</a></td>
+<td align="center" width="50%"><img src="assets/branding/rureseruas-serena.webp" alt="RuReseruas Serena app icon: neon pink eye" width="140"/><br/><strong>RuReseruas Serena</strong><br/>Anhilator Edition · Built for execution.<br/><a href="https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1">Download Beta 1 — LIVE</a></td>
 </tr>
 </table>
 
-Classic remains available as the original low-resource-oriented RuReseruas product line. **Serena is a separately branded edition** with a new priority: high-throughput AI development and autonomous workflows rather than optimizing primarily for low-end phones. Existing releases and downloads remain available. Serena uses a separate Android package ID (`id.rureseruas.serena`); signing and side-by-side installation still need verification.
+Classic remains available as the original low-resource-oriented RuReseruas product line. **Serena is a separately branded edition** with a new priority: high-throughput AI development and autonomous workflows rather than optimizing primarily for low-end phones. Existing releases and downloads remain available. Serena uses a separate Android package ID (`id.rureseruas.serena`); Beta 1 has been built, published and verified in CI; side-by-side installation and runtime behavior still need physical-device testing.
 
 ---
 
@@ -34,19 +34,77 @@ Classic remains available as the original low-resource-oriented RuReseruas produ
 
 **Built for execution. Engineered for autonomy.**
 
-**BETA 1 LAUNCH — SATURDAY, 2 JANUARY 2027**
+### 🌸 SERENA HAS ARRIVED.
 
-**9:00–10:00 PM WIB (21.00–22.00 · UTC+7)**
+**BETA 1 IS OFFICIALLY LIVE — 2 JANUARY 2027**
 
-**RuReseruas Serena v0.8.0-beta.1 — powered by DiaboloGenesis.**
+**v0.8.0-beta.1 · Powered by DiaboloGenesis MCP**
 
-**Why the early launch?**
+[![Download Beta 1](https://img.shields.io/badge/DOWNLOAD-SERENA%20BETA%201-FF238E?style=for-the-badge)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1)
 
-*"we upgraded our server so yeah why not?"* 
+*Why did we launch early?*
+
+*"we got a better server to make"*
 
 </div>
 
-Serena is a major rework, not a replacement for Classic. Beta 1 targets tonight's launch window, subject to successful APK compilation and verification. [Track the Beta build (ARM32, ARM64, Universal)](https://github.com/fareezcen/RuReseruas/actions/runs/53287021006). Physical-device testing remains pending.
+The first public Serena beta is here. A new chapter of RuReseruas begins: an independent DiaboloGenesis MCP infrastructure, authenticated HTTPS relay, local-only connection option, separate device and AI credentials, OAuth approval, and session isolation in a separately packaged Android edition.
+
+### Download Serena Beta 1
+
+| Android architecture | APK | Size |
+| :--- | :--- | ---: |
+| ARMv7 / 32-bit | [⬇ Download ARM32](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1/RuReseruas-Serena-v0.8.0-beta.1-armeabi-v7a.apk) | 47.39 MB |
+| ARM64 / 64-bit | [⬇ Download ARM64](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1/RuReseruas-Serena-v0.8.0-beta.1-arm64-v8a.apk) | 49.59 MB |
+| Universal / both ARM architectures | [⬇ Download Universal](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1/RuReseruas-Serena-v0.8.0-beta.1-universal.apk) | 96.45 MB |
+
+[Release notes](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1) · [SHA-256 checksums](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1/SHA256SUMS.txt) · [Verified build](https://github.com/fareezcen/RuReseruas/actions/runs/53287021006) · [Publish verification](https://github.com/fareezcen/RuReseruas/actions/runs/53287800134)
+
+> **Public testing pre-release.** All three APKs passed CI build and ABI/checksum verification. This is not the complete Serena roadmap or a stable release; physical-device MCP connectivity, compatibility, performance and side-by-side installation still need testing. Back up projects before updating. Classic remains a separate edition.
+
+---
+
+## Serena Beta 2 — The Next Chapter
+
+<div align="center">
+
+### 🌸 THE STORY ISN'T OVER.
+
+**5 JANUARY 2027 · TUESDAY**
+
+**9:00–11:00 PM WIB (21:00–23:00 · UTC+7)**
+
+[![Beta 2 Coming Soon](https://img.shields.io/badge/BETA%202-COMING%20SOON-FF238E?style=for-the-badge)](docs/SERENA-ROADMAP.md)
+
+*From connection to execution.*
+
+</div>
+
+**A sneak peek at the next development targets:**
+
+- **Diabolo Vision 2.0** — visible AI eyes, viewing direction and improved individual camera feedback.
+- **Serena Desktop 2.0** — further desktop polish, window controls and adjustable UI scaling.
+- **RuMeshier & RuOrganize** — closer visual/headless modeling and coordinated multi-agent work.
+- **Diablo Mode** — work toward a higher-throughput execution profile, with responsible resource and thermal limits.
+- **DiaboloGenesis** — strengthen connection reliability, compatibility and diagnostics based on Beta 1 feedback.
+
+These are roadmap targets, not confirmed Beta 2 features. The planned launch window is subject to successful implementation, build verification and testing.
+
+### A note from the developer
+
+> **"I miss you Serena."**
+>
+> I started building Serena after a breakup. I worked on it with tears in my eyes, because carrying her name into this project meant carrying a piece of that memory, too.
+>
+> I couldn't rewrite what happened between us, but I could keep building something meaningful. This project is part of learning to move forward, without pretending the memories never mattered.
+>
+> Thank you for being part of my story.
+>
+> — Cubeyix
+
+---
+
+### The bigger Serena roadmap
 
 | Planned area | Direction |
 | :--- | :--- |
@@ -127,9 +185,9 @@ It is built for developers who want to create games on a phone — including old
 | [0.3.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.3.0-royal-glass) | Royal Glass | Monochrome interface and lightweight transitions | Legacy preview |
 | [0.4.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.4.0-phantom) | Phantom Awakening | Core AI-first performance controls | Legacy preview |
 | [0.5.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.5.0-overmind) | Overmind Awakening | The original RuGENESIS desktop, RuWeb and local music | **Recommended alternative** |
-| [0.6.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension) | Ascension Awakening | Most feature-complete available release, improved notch and AI cameras | **Recommended** |
-| [0.7.0](https://github.com/fareezcen/RuReseruas/pull/1) | 777 — Genesis | Experimental multi-agent development and RuMeshier | **In development; not released** |
-| 0.8 (Serena) | Anhilator Edition | Independent high-throughput AI development | **Target 4 Jan 2027; not released** |
+| [0.6.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension) | Ascension Awakening | Mature Classic feature set, improved notch and AI cameras | **Recommended** |
+| [0.7.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.7.0-genesis) | 777 — Genesis | Experimental multi-agent development and RuMeshier | **Released** |
+| [0.8.0 Beta 1 (Serena)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1) | Anhilator Edition | Independent DiaboloGenesis MCP and high-throughput AI development | **Public beta — released 2 Jan 2027** |
 
 If your phone struggles with decorative animations, try the Potato performance profile in v0.5/v0.6 before downgrading. Physical-device performance varies by GPU, RAM, drivers and project complexity.
 
@@ -188,7 +246,7 @@ Existing Android foreground-service support allows some CPU-only operations whil
 
 *Seven features. A new year. A new beginning.*
 
-**v0.7.0 · development preview**
+**v0.7.0 · released experimental milestone**
 
 </div>
 
@@ -226,7 +284,7 @@ With two independent compatible AI sessions, the owner can assign one Director a
 
 The intended workflow avoids continuously rendering a 3D viewport just to observe progress. RuMeshier generates a small, on-demand CPU-rendered wireframe PNG. A compatible AI client can inspect those images while project data remains available to the editor. RuStudio still uses its existing on-demand GPU screenshot path and physical Android surface requirement.
 
-**Preview limitations:** The 777 source is not a production release. Mesh editing does not yet provide Blender parity, a full manual 3D interface, UVs, materials or rigging. Messages, tasks and meshes are bounded in process memory, not durable shared storage. Object-level edit locking, autonomous model-provider scheduling and fully offscreen Studio GPU rendering are future work. The new agent tools require the updated trusted HTTPS relay; the upstream public relay may not expose the required session identity extension. Agents must actively poll their inbox and tasks.
+**Experimental release limitations:** The 777 milestone is available for download, but is not a fully validated production release. Mesh editing does not yet provide Blender parity, a full manual 3D interface, UVs, materials or rigging. Messages, tasks and meshes are bounded in process memory, not durable shared storage. Object-level edit locking, autonomous model-provider scheduling and fully offscreen Studio GPU rendering are future work. The new agent tools require the updated trusted HTTPS relay; the upstream public relay may not expose the required session identity extension. Agents must actively poll their inbox and tasks.
 
 [Track the 777 development branch](https://github.com/fareezcen/RuReseruas/tree/genesis-collective-preview) · [Read the implementation guide](https://github.com/fareezcen/RuReseruas/blob/genesis-collective-preview/docs/GENESIS-COLLECTIVE.md) · [Review progress](https://github.com/fareezcen/RuReseruas/pull/1)
 
@@ -240,7 +298,7 @@ The intended workflow avoids continuously rendering a 3D viewport just to observ
 6. Ask it to inspect, edit or test your project.
 7. Minimize Studio or enable AI Only when you do not need continuous visual feedback.
 
-For the future 777 preview, connect two independent initialized sessions to one compatible updated MCP relay, then have each register using `genesis_team` and set roles in RuOrganize.
+For the 777 experimental release, connect two independent initialized sessions to one compatible updated MCP relay, then have each register using `genesis_team` and set roles in RuOrganize.
 
 **Important:** MCP is the connection and tooling protocol, not an AI model or subscription. Each agent needs an active AI client or a configured model runtime. A single MCP endpoint does not automatically create multiple AI instances.
 
