@@ -5,7 +5,7 @@
 
 **Built for execution. Engineered for autonomy.**
 
-**Target launch: Monday, 4 January 2027 (WIB).**
+**Beta 1 target launch: Saturday, 2 January 2027 · 9:00–10:00 PM WIB (21.00–22.00, UTC+7).**
 
 </div>
 
@@ -117,7 +117,7 @@ See the [README's side-by-side comparison](../README.md#mcp-rustudio-vs-diabolog
 | P1 | Diablo & stability | Measured throughput compared with baseline; memory/thermal protection verified; no regressions in core workflow |
 | Release | Packaging and QA | ARM32, ARM64 and Universal builds signed and validated, install/coexistence checked, real-device smoke tests completed, release notes report actual shipped features |
 
-The 4 January date is the public launch target, not a guarantee. Defer unfinished features or reschedule if essential tests fail. Do not label planned features as shipped. Publish only verified packages.
+The 2 January, 9–10 PM WIB window is the Beta 1 launch target, not a guarantee. Defer unfinished features or reschedule if essential tests fail. Do not label planned features as shipped. Publish only verified packages.
 
 ---
 
