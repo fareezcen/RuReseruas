@@ -24,6 +24,8 @@
 >
 > **MCP identity and autonomous workflow: stable in the reported tests.** Serena remains a public beta; broader device compatibility and performance are not yet fully validated.
 >
+> **Discord support ticket:** The maintainer will close the SERENA-001 ticket following the successful community regression tests.
+>
 > Special thanks to `@rachelomanez_446` (Discord) for the report and Android regression testing. [Incident history →](docs/serena-incidents/SERENA-001.md) · [Hotfix download →](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1.1)
 
 <table>
