@@ -42,7 +42,7 @@ Classic remains available as the original low-resource-oriented RuReseruas produ
 
 **Why the early launch?**
 
-*"we got a better server to make"* 😂
+*"we upgraded our server so yeah why not?"* 
 
 </div>
 
