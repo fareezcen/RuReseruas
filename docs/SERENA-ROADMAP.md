@@ -5,7 +5,7 @@
 
 **Built for execution. Engineered for autonomy.**
 
-**Beta 1 target launch: Saturday, 2 January 2027 · 9:00–10:00 PM WIB (21.00–22.00, UTC+7).**
+**Beta 2 target launch: Tuesday, 5 January 2027 · 9:00–11:00 PM WIB (21.00–23.00, UTC+7).**
 
 </div>
 
@@ -45,6 +45,27 @@
 - [ ] Flexible FPS/render limits, worker-priority tuning, reduced unused module work and queue optimization.
 - [ ] Thermal, memory and battery pressure protections remain active. No claims of CPU/GPU overclocking without device-supported mechanisms.
 - [ ] Benchmark against Balanced with real tasks, not just FPS.
+
+### 03A — NEW: Serena Frame Engine (SFE) — Beta 2 experimental target
+
+- [ ] Show SFE settings only while **Diablo Mode** is enabled; default to **Off** (native rendering). Disable SFE when leaving Diablo Mode. Persist the user's selection, but revalidate GPU capabilities before activation.
+- [ ] Provide **Lite 2×** (OpenGL ES 3.0+ mobile-friendly shader path), **Performance 2×** (capability-gated OpenGL ES / Vulkan), and **Anhilator 2×** (Vulkan motion-vector/depth-assisted target). Expose only supported modes; unsupported devices must stay on native rendering with an honest reason.
+- [ ] Implement real temporal frame synthesis in both the existing **OpenGL ES and Vulkan** viewport rendering backends. Retain adjacent native scene frames in reusable GPU textures; synthesize and present a distinct intermediate scene image at a paced presentation timestamp. Start with a low-cost motion-aware reprojection/interpolation shader on OpenGL ES; use a Vulkan shader path with motion/depth inputs where available. Handle camera cuts, invalid history, occlusion and disocclusion; fall back rather than showing stale/corrupt imagery.
+- [ ] Apply frame generation only to the 3D scene in RuStudio and RuMeshier where their renderer integration supports it. Composite UI, text, cursor and overlays independently at presentation time. Keep input handling, simulation, MCP and AI execution independent of synthetic frame count.
+- [ ] Use capability checks, bounded reusable framebuffers, optional lower-resolution motion estimation, frame pacing, and thermal/memory/GPU-budget safeguards. Reset history on resize, pause/resume, renderer changes and scene cuts. Automatically bypass on invalid history or sustained GPU pressure; avoid promising higher FPS on GPU-bound or low-refresh devices.
+- [ ] Report **native rendered FPS**, **generated frames actually presented**, **total presented FPS**, frame time and fallback state separately, sourced from renderer/presentation events. Never multiply a displayed counter, count dropped frames as presented, or substitute repeated/duplicated frames for interpolation.
+
+**Beta 2 SFE acceptance gates (required before claiming support):**
+
+| Gate | Evidence required |
+| :--- | :--- |
+| OpenGL ES | Real Android OpenGL ES device (including a low-end/ARM32 device where supported); moving camera and moving geometry produce distinct intermediate frames from the actual GL render/present path. Verify Off vs Lite, supported modes, unsupported-device fallback and UI clarity. |
+| Vulkan | Real compatible Android Vulkan device; test the actual Vulkan render/present path, intermediate frames and motion/depth handling; verify Off vs supported 2× modes and fallback. |
+| Visual correctness | Capture native A/B and presented synthetic midpoint with deterministic moving test geometry; demonstrate intermediate object position (not merely a repeated frame or an FPS counter change), with scene-cut/resize/camera-motion checks. Inspect captures and screen recording for ghosting, pacing and overlay artifacts. |
+| Performance and stability | Compare native/presented FPS, frame time, input latency, GPU workload, memory and temperature against Off on the same scene/device. Test sustained load, suspend/resume and safe fallback; no unacceptable core-workflow regression. |
+| Release | Record renderer, device/GPU, Android version, ABI, mode, measured results and capture evidence. Pass both backend gates before advertising dual-backend SFE. If either backend is unverified or fails, mark it unsupported/experimental or defer the feature; never ship fake FPS. |
+
+**Scope:** optional experimental viewport smoothness, not faster simulation or AI execution. A 2× mode is a presentation target, not a guaranteed FPS multiplier. SFE is not system-wide frame generation and does not require root.
 
 ### 04 — REWORK: Diabolo Vision 2.0
 - [ ] Floating 3D agent heads with two visible animated eyes, role/name, distinct role colors and action state.
@@ -115,9 +136,10 @@ See the [README's side-by-side comparison](../README.md#mcp-rustudio-vs-diabolog
 | P1 | RuOrganize + Brain | Task persistence, conflict prevention, cancellation and two-agent end-to-end workflow pass |
 | P1 | Desktop & branding | Serena icon, distinct identity, window controls and scalable UI work on devices |
 | P1 | Diablo & stability | Measured throughput compared with baseline; memory/thermal protection verified; no regressions in core workflow |
+| P1 · Beta 2 | Serena Frame Engine | Actual generated-frame presentation verified independently on OpenGL ES and Vulkan with physical-device capture evidence, true FPS telemetry and safe fallback; see SFE acceptance gates above |
 | Release | Packaging and QA | ARM32, ARM64 and Universal builds signed and validated, install/coexistence checked, real-device smoke tests completed, release notes report actual shipped features |
 
-The 2 January, 9–10 PM WIB window is the Beta 1 launch target, not a guarantee. Defer unfinished features or reschedule if essential tests fail. Do not label planned features as shipped. Publish only verified packages.
+The 5 January, 9–11 PM WIB window is the Beta 2 launch target, not a guarantee. Defer unfinished features or reschedule if essential tests fail. Do not label planned features as shipped. Publish only verified packages.
 
 ---
 
