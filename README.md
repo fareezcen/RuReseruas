@@ -56,7 +56,7 @@ Serena is a major planned rework, not a replacement for Classic. The release tar
 
 [Read the complete v0.8 roadmap, planned patch notes and launch gates →](docs/SERENA-ROADMAP.md)
 
-**Development branch:** [Serena / DiaboloGenesis Worker](https://github.com/fareezcen/RuReseruas/tree/serena-diabologenesis/diabologenesis) — independent Cloudflare Worker source, native transport configuration, and preview test suite. The [production Worker is online](https://diabologenesis.egaaajekiiz.workers.dev/health). Serena Android defaults to this Worker, uses a separate package ID, and has a preview-only CI build. Public Android release and physical-device testing are still pending.
+**Development branch:** [Serena / DiaboloGenesis Worker](https://github.com/fareezcen/RuReseruas/tree/serena-diabologenesis/diabologenesis) — independent Cloudflare Worker source, native transport configuration, and preview test suite. The [production Worker is online](https://diabologenesis.egaaajekiiz.workers.dev/health). Serena Android defaults to this Worker, uses a separate package ID, and has a **v0.8.0-beta.1** CI build for ARM32, ARM64 and Universal. Stable release and physical-device testing are still pending.
 
 ## MCP RuStudio vs DiaboloGenesis
 
