@@ -75,6 +75,31 @@
 - [ ] Support on-demand captures in AI Only/headless modes; implement and validate offscreen capture where needed. Existing Android Studio GPU screenshots need a visible graphics surface; do not advertise full offscreen support until verified.
 - [ ] Preserve an observable preview for owner and AI without tying core execution to the view.
 
+### 04A — NEW: True Headless Vision — Beta 2 target
+
+**Goal:** An authenticated AI agent can observe the current 3D project from its own independent camera even while RuReseruas is minimized, another Android app is in the foreground, or the internal RuStudio/RuMeshier viewport is closed. No dependence on the owner's camera, display surface or screen capture.
+
+- [ ] Maintain independent camera position, orientation, projection and visibility state per authenticated agent ID and editor/scene, including reconnects. Bind each vision request to the authorized agent and project; never trust a caller-supplied identity to select another agent's camera.
+- [ ] Implement a genuine offscreen scene renderer using the existing renderer resources: EGL pbuffer/surfaceless context plus framebuffer targets for OpenGL ES where supported, and offscreen images/render targets with synchronized readback for Vulkan. Audit device/driver support and isolate rendering from visible Android surfaces or swapchains. Recreate resources safely after graphics context loss.
+- [ ] Render the current committed scene from the requesting agent's actual POV on demand; return a real image through MCP with camera ID, pose, scene revision, capture timestamp, resolution and renderer. Never return the owner's screenshot, a cached frame portrayed as fresh, a placeholder, or a description as proof of vision. Report explicit errors when a fresh render is unavailable.
+- [ ] Keep camera motion, look-at, raycast, capture and inspect tools functional in background, with per-agent isolation, authorized project access and bounded concurrent requests; render after relevant scene/camera updates are applied.
+- [ ] Support RuStudio and RuMeshier independently, including hidden/minimized editor windows and headless modeling where implemented. AI Only mode should not depend on desktop rendering.
+- [ ] Use a user-started, appropriately declared Android foreground service where OS rules permit, with visible status, pause/stop and explicit user control. Respect Android background, battery, memory, thermal and process lifecycle limits. Persist safe state for resume/reconnect; no promise of continued local execution after force-stop, process termination, device reboot or OS restrictions.
+- [ ] Render only on demand, with adaptive capture resolution, reusable buffers, paced requests and resource caps; turn off SFE presentation interpolation when no visible viewport is being presented. Do not capture other apps, private notifications, or the device screen.
+- [ ] Verify compatible MCP clients actually receive and can use the agent-specific image; where a client cannot consume image responses, report the limitation explicitly. No claim of autonomous vision without an active compatible client/runtime.
+
+**Beta 2 True Headless Vision acceptance gates (required before claiming support):**
+
+| Gate | Evidence required |
+| :--- | :--- |
+| Real background lifecycle | On a physical Android device, connect an AI agent, press Home, open another app and leave RuReseruas offscreen. Issue camera move/look-at/capture remotely without bringing RuReseruas forward; confirm a new rendered image is received while it remains backgrounded. |
+| Two independent POVs | Two authenticated agents look at different sides of a deterministic 3D test scene with distinct visible markers. Request both captures while backgrounded; verify distinct expected images and camera metadata. Moving one agent must not change the other agent's or owner's camera. |
+| Fresh scene and camera | Modify a scene object while backgrounded, then capture the updated scene from each agent's camera; verify the expected change, new scene revision and timestamp. Reject stale/duplicate screenshots and synthetic placeholders as evidence. |
+| Backend and editor matrix | Test OpenGL ES and Vulkan offscreen capture separately on supported physical Android devices, in RuStudio and RuMeshier. Record device/GPU/Android/ABI, editor, backend and actual image artifacts; mark untested combinations unsupported rather than claiming universal coverage. |
+| Workflow + recovery | Demonstrate remote build/model → observe image → inspect/fix → recapture from each agent, while UI remains hidden; test reconnect, app foreground/background transitions and context loss. Verify authorization, stop control, bounded memory/temperature and graceful failure after OS process termination. |
+
+Release as verified capability only for the backend/editor/device combinations that pass. If physical-device evidence is missing, defer the claim or clearly mark the feature experimental/unsupported.
+
 ### 05 — REWORK: RuOrganize 2.0
 - [ ] Manual, Autonomous and Collective agent modes; two-agent Director/Worker workflow and optional specialist roles.
 - [ ] Plan → Execute → Observe → Test → Repair → Verify → Save. Assign tasks according to dependencies, availability and scoped permissions.
@@ -133,6 +158,7 @@ See the [README's side-by-side comparison](../README.md#mcp-rustudio-vs-diabolog
 | P0 | DiaboloGenesis Core + Relay | Standard MCP initialization, discovery, authenticated session identity, permission and reconnect tests pass |
 | P0 | RuMeshier access & headless | Reproduce/fix reported issue; complete create/inspect/import flow without live viewport; read-only operations properly scoped |
 | P0 | Vision + Studio | Two independent agent cameras capture distinct correct POVs; Run/Playtest and safe edits verified |
+| P0 · Beta 2 | True Headless Vision | Fresh independent agent-camera captures and remote observe/edit/recapture verified while another Android app is foregrounded; physical-device backend/editor matrix and safe recovery evidence required |
 | P1 | RuOrganize + Brain | Task persistence, conflict prevention, cancellation and two-agent end-to-end workflow pass |
 | P1 | Desktop & branding | Serena icon, distinct identity, window controls and scalable UI work on devices |
 | P1 | Diablo & stability | Measured throughput compared with baseline; memory/thermal protection verified; no regressions in core workflow |
