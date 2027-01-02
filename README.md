@@ -6,30 +6,34 @@
 **Two editions. Two philosophies. One ecosystem.**
 
 [![Classic](https://img.shields.io/badge/Classic-v0.6.0%20Ascension-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension)
-[![Serena Beta 1](https://img.shields.io/badge/Serena-v0.8.0--beta.1%20LIVE-FF238E?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1)
+[![Serena Beta 1.1](https://img.shields.io/badge/Serena-v0.8.0--beta.1.1%20LIVE-FF238E?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1.1)
+[![SERENA-001 regression](https://img.shields.io/badge/Android%20regression-7%2F7%20PASSED-2EA043?style=flat-square)](https://github.com/fareezcen/RuReseruas/issues/2)
 [![Beta 2](https://img.shields.io/badge/Beta%202-05%20Jan%20%7C%209--11%20PM%20WIB-F02D80?style=flat-square)](#serena-beta-2--the-next-chapter)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-141414?style=flat-square)](LICENSE)
 
-[Download Serena Beta 1](#download-serena-beta-1) · [Beta 2 sneak peek](#serena-beta-2--the-next-chapter) · [Classic downloads](#download) · [Choose a version](#choose-your-version) · [Serena](#rureseruas-serena--v08) · [MCP comparison](#mcp-rustudio-vs-diabologenesis) · [Roadmap & patch notes](docs/SERENA-ROADMAP.md)
+[Download Serena Beta 1.1](#download-serena-beta-11) · [Beta 2 sneak peek](#serena-beta-2--the-next-chapter) · [Classic downloads](#download) · [Choose a version](#choose-your-version) · [Serena](#rureseruas-serena--v08) · [MCP comparison](#mcp-rustudio-vs-diabologenesis) · [Roadmap & patch notes](docs/SERENA-ROADMAP.md)
 
 </div>
 
-> [!WARNING]
-> **Serena Beta 1 — Known issue (SERENA-001) · HIGH · Confirmed 2 January 2027**
+> [!TIP]
+> **SERENA-001 — RESOLVED IN COMMUNITY REGRESSION TESTING · 2 January 2027**
 >
-> A single ChatGPT/OpenAI MCP client may appear as multiple agents in RuOrganize and the 3D viewport after MCP reinitialization. This can prevent autonomous tasks from being marked complete (`Task not assigned to this agent`). Basic MCP tool execution remains available. Avoid relying on unattended multi-stage workflows until a fix has been verified.
+> Serena Beta 1.1's MCP identity and RuOrganize workflow fix has passed community testing on Android (reported as SerenaV2). **Single-agent: 3/3 PASSED. Cross-provider multi-agent: 4/4 PASSED.**
 >
-> **Reported by `@rachelomanez_446` (Discord). Thank you for helping improve Serena!**
-> [Read the incident announcement, screenshots, investigation and recovery guidance →](docs/serena-incidents/SERENA-001.md)
+> ChatGPT (Builder) and Google Gemini (QA) maintained separate, stable agent IDs and completed sequential role-based handoffs and bidirectional messaging. No duplicate agents or task ownership errors were reported. One intermittent MCP `-32603` status-check error resolved on immediate retry; connection reliability remains under observation.
+>
+> **MCP identity and autonomous workflow: stable in the reported tests.** Serena remains a public beta; broader device compatibility and performance are not yet fully validated.
+>
+> Special thanks to `@rachelomanez_446` (Discord) for the report and Android regression testing. [Incident history →](docs/serena-incidents/SERENA-001.md) · [Hotfix download →](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1.1)
 
 <table>
 <tr>
 <td align="center" width="50%"><img src="assets/icons/rustudio-256.png" alt="Original RuReseruas icon" width="140"/><br/><strong>RuReseruas Classic</strong><br/>Built for the potato.<br/><a href="#download">Download Classic</a></td>
-<td align="center" width="50%"><img src="assets/branding/rureseruas-serena.webp" alt="RuReseruas Serena app icon: neon pink eye" width="140"/><br/><strong>RuReseruas Serena</strong><br/>Anhilator Edition · Built for execution.<br/><a href="https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1">Download Beta 1 — LIVE</a></td>
+<td align="center" width="50%"><img src="assets/branding/rureseruas-serena.webp" alt="RuReseruas Serena app icon: neon pink eye" width="140"/><br/><strong>RuReseruas Serena</strong><br/>Anhilator Edition · Built for execution.<br/><a href="https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1.1">Download Beta 1.1 — LIVE</a></td>
 </tr>
 </table>
 
-Classic remains available as the original low-resource-oriented RuReseruas product line. **Serena is a separately branded edition** with a new priority: high-throughput AI development and autonomous workflows rather than optimizing primarily for low-end phones. Existing releases and downloads remain available. Serena uses a separate Android package ID (`id.rureseruas.serena`); Beta 1 has been built, published and verified in CI; side-by-side installation and runtime behavior still need physical-device testing.
+Classic remains available as the original low-resource-oriented RuReseruas product line. **Serena is a separately branded edition** with a new priority: high-throughput AI development and autonomous workflows rather than optimizing primarily for low-end phones. Existing releases and downloads remain available. Serena uses a separate Android package ID (`id.rureseruas.serena`); Beta 1.1 has been built, published, verified in CI and community-tested for SERENA-001 on Android; broader runtime behavior and side-by-side installation still need testing.
 
 ---
 
@@ -44,11 +48,11 @@ Classic remains available as the original low-resource-oriented RuReseruas produ
 
 ### 🌸 SERENA HAS ARRIVED.
 
-**BETA 1 IS OFFICIALLY LIVE — 2 JANUARY 2027**
+**BETA 1.1 HOTFIX IS LIVE — 2 JANUARY 2027**
 
-**v0.8.0-beta.1 · Powered by DiaboloGenesis MCP**
+**v0.8.0-beta.1.1 · Powered by DiaboloGenesis MCP v0.1.1**
 
-[![Download Beta 1](https://img.shields.io/badge/DOWNLOAD-SERENA%20BETA%201-FF238E?style=for-the-badge)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1)
+[![Download Beta 1.1](https://img.shields.io/badge/DOWNLOAD-SERENA%20BETA%201.1-FF238E?style=for-the-badge)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1.1)
 
 *Why did we launch early?*
 
@@ -58,17 +62,18 @@ Classic remains available as the original low-resource-oriented RuReseruas produ
 
 The first public Serena beta is here. A new chapter of RuReseruas begins: an independent DiaboloGenesis MCP infrastructure, authenticated HTTPS relay, local-only connection option, separate device and AI credentials, OAuth approval, and session isolation in a separately packaged Android edition.
 
-### Download Serena Beta 1
+### Download Serena Beta 1.1
 
 | Android architecture | APK | Size |
 | :--- | :--- | ---: |
-| ARMv7 / 32-bit | [⬇ Download ARM32](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1/RuReseruas-Serena-v0.8.0-beta.1-armeabi-v7a.apk) | 47.39 MB |
-| ARM64 / 64-bit | [⬇ Download ARM64](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1/RuReseruas-Serena-v0.8.0-beta.1-arm64-v8a.apk) | 49.59 MB |
-| Universal / both ARM architectures | [⬇ Download Universal](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1/RuReseruas-Serena-v0.8.0-beta.1-universal.apk) | 96.45 MB |
+| ARMv7 / 32-bit | [⬇ Download ARM32](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1.1/RuReseruas-Serena-v0.8.0-beta.1.1-armeabi-v7a.apk) | 47.40 MB |
+| ARM64 / 64-bit | [⬇ Download ARM64](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1.1/RuReseruas-Serena-v0.8.0-beta.1.1-arm64-v8a.apk) | 49.59 MB |
+| Universal / both ARM architectures | [⬇ Download Universal](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1.1/RuReseruas-Serena-v0.8.0-beta.1.1-universal.apk) | 96.45 MB |
 
-[Release notes](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1) · [SHA-256 checksums](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1/SHA256SUMS.txt) · [Verified build](https://github.com/fareezcen/RuReseruas/actions/runs/53287021006) · [Publish verification](https://github.com/fareezcen/RuReseruas/actions/runs/53287800134)
+[Release notes](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1.1) · [SHA-256 checksums](https://github.com/fareezcen/RuReseruas/releases/download/v0.8.0-beta.1.1/SHA256SUMS.txt) · [Verified build](https://github.com/fareezcen/RuReseruas/actions/runs/53302824354) · [Publish verification](https://github.com/fareezcen/RuReseruas/actions/runs/53312082259) · [Original Beta 1 (archive)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1)
 
-> **Public testing pre-release.** All three APKs passed CI build and ABI/checksum verification. This is not the complete Serena roadmap or a stable release; physical-device MCP connectivity, compatibility, performance and side-by-side installation still need testing. Back up projects before updating. Classic remains a separate edition.
+> **Recommended Serena public beta.** All three APKs passed CI build and ABI/checksum verification. Community Android regression testing reported 7/7 passing stages for the identity/workflow fix. One intermittent status-check error recovered on retry. This is not a general stable release; broader compatibility and performance still need testing. Back up projects before updating. Classic remains a separate edition.
+
 
 ---
 
@@ -141,7 +146,7 @@ These are roadmap targets, not confirmed Beta 2 features. The planned launch win
 
 </div>
 
-DiaboloGenesis is Serena's **independent MCP infrastructure**, while Classic retains the existing inherited RuStudio MCP path. The [production Worker is online](https://diabologenesis.egaaajekiiz.workers.dev/health) with standard MCP transport; native device integration and full tool compatibility remain subject to testing.
+DiaboloGenesis is Serena's **independent MCP infrastructure**, while Classic retains the existing inherited RuStudio MCP path. The [production Worker is online](https://diabologenesis.egaaajekiiz.workers.dev/health) with standard MCP transport; Android community regression tests for identity and cross-provider workflows passed; full tool compatibility remains subject to further testing.
 
 | Capability | RuStudio MCP — inherited baseline in Classic | DiaboloGenesis — planned for Serena |
 | :--- | :--- | :--- |
@@ -155,7 +160,7 @@ DiaboloGenesis is Serena's **independent MCP infrastructure**, while Classic ret
 | Permissions | Existing connection, tool groups and write confirmations | Scoped module/operation permissions, audit trails and stop controls |
 | Autonomy | External client drives tool calls; 777 preview has polling workflow | Persistent plan/execute/verify loop driven by compatible active AI clients or runtime |
 
-This comparison describes the inherited implementation in this repository and Serena's design targets, not an exhaustive upstream RuStudio feature comparison or a claim of measured superiority. Independent relay deployment is live; physical-device and client compatibility and performance still need verification. MCP is not itself an AI model.
+This comparison describes the inherited implementation in this repository and Serena's design targets, not an exhaustive upstream RuStudio feature comparison or a claim of measured superiority. Independent relay deployment is live; the reported Android regression passed for ChatGPT and Gemini. Broader physical-device compatibility and performance still need verification. MCP is not itself an AI model.
 
 ---
 
@@ -195,7 +200,8 @@ It is built for developers who want to create games on a phone — including old
 | [0.5.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.5.0-overmind) | Overmind Awakening | The original RuGENESIS desktop, RuWeb and local music | **Recommended alternative** |
 | [0.6.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension) | Ascension Awakening | Mature Classic feature set, improved notch and AI cameras | **Recommended** |
 | [0.7.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.7.0-genesis) | 777 — Genesis | Experimental multi-agent development and RuMeshier | **Released** |
-| [0.8.0 Beta 1 (Serena)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1) | Anhilator Edition | Independent DiaboloGenesis MCP and high-throughput AI development | **Public beta — released 2 Jan 2027** |
+| [0.8.0 Beta 1 (Serena)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1) | Anhilator Edition | Initial independent DiaboloGenesis MCP | Superseded by Beta 1.1 |
+| [0.8.0 Beta 1.1 (Serena)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.8.0-beta.1.1) | Identity Recovery | Stable agent identity and cross-provider workflow in reported Android tests | **Recommended Serena public beta — regression 7/7 passed** |
 
 If your phone struggles with decorative animations, try the Potato performance profile in v0.5/v0.6 before downgrading. Physical-device performance varies by GPU, RAM, drivers and project complexity.
 
