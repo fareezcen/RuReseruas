@@ -102,7 +102,7 @@ The first public Serena beta is here. A new chapter of RuReseruas begins: an ind
 - **Serena Desktop 2.0** — further desktop polish, window controls and adjustable UI scaling.
 - **RuMeshier & RuOrganize** — closer visual/headless modeling and coordinated multi-agent work.
 - **Diablo Mode** — work toward a higher-throughput execution profile, with responsible resource and thermal limits.
-- **Serena Frame Engine (SFE)** — optional experimental 2× viewport frame generation within Diablo Mode (Off by default), targeting real OpenGL ES and Vulkan interpolation, including a lightweight OpenGL mode for compatible low-end phones. Both backends must demonstrate actual synthesized frames on physical devices before support is advertised; FPS counters alone are not evidence. [Acceptance gates](docs/SERENA-ROADMAP.md#03a--new-serena-frame-engine-sfe--beta-2-experimental-target).
+- **Serena Frame Engine (SFE)** — optional experimental viewport frame generation within Diablo Mode (Off by default): **Off**, **Instant** (up to 2×, low latency), **Default** (2×), **Minimum** (up to 2×, lightweight), **Maximum** (up to 3×) and **Breakers** (up to 4×). Target real OpenGL ES and Vulkan synthesis; Breakers must produce and present three distinct intermediate frames per native interval on verified hardware, not multiply a counter. Available presets depend on GPU and display capability. [Acceptance gates](docs/SERENA-ROADMAP.md#03a--new-serena-frame-engine-sfe--beta-2-experimental-target).
 - **DiaboloGenesis** — strengthen connection reliability, compatibility and diagnostics based on Beta 1 feedback.
 
 These are roadmap targets, not confirmed Beta 2 features. The planned launch window is subject to successful implementation, build verification and testing.
