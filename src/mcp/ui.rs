@@ -261,11 +261,13 @@ impl Editor {
             let port = self.mcp.port().unwrap_or(self.mcp.settings.port);
             format!("http://127.0.0.1:{port}/mcp")
         }
-        #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+        #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
         {
-            self.mcp
-                .url()
-                .unwrap_or_else(|| super::web_transport::fallback_mcp_url(&self.mcp.settings.session_id))
+            self.mcp.url().unwrap_or_else(|| super::web_transport::fallback_mcp_url(&self.mcp.settings.session_id))
+        }
+        #[cfg(target_os = "android")]
+        {
+            self.mcp.url().unwrap_or_else(|| self.mcp.local_url())
         }
     }
 
@@ -571,8 +573,10 @@ impl Editor {
             .show(ui, |ui| {
                 #[cfg(target_arch = "wasm32")]
                 let title = "Rustudio Web";
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
                 let title = "Rustudio MCP";
+                #[cfg(target_os = "android")]
+                let title = "DiaboloGenesis MCP";
                 ui.add(egui::Label::new(RichText::new(title).strong().size(13.0).color(theme::text())).truncate());
                 ui.add_space(4.0);
                 let pill_bg = Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 32);
@@ -807,8 +811,10 @@ impl Editor {
         setting_row(ui, narrow, "Protocol", |ui| {
             #[cfg(target_arch = "wasm32")]
             ui.label(RichText::new("Streamable HTTP (WebSocket relay + OAuth 2.1)").size(12.5).color(theme::text()));
-            #[cfg(any(target_os = "ios", target_os = "android"))]
+            #[cfg(target_os = "ios")]
             ui.label(RichText::new("Streamable HTTP (Local 127.0.0.1 + Cloud Relay)").size(12.5).color(theme::text()));
+            #[cfg(target_os = "android")]
+            ui.label(RichText::new("DiaboloGenesis · HTTPS / WebSocket + Local").size(12.5).color(theme::text()));
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             ui.label(RichText::new("Streamable HTTP (127.0.0.1)").size(12.5).color(theme::text()));
         });
@@ -843,6 +849,44 @@ impl Editor {
             ui.add_space(8.0);
         }
 
+        #[cfg(target_os = "android")]
+        setting_row(ui, narrow, "DiaboloGenesis Worker", |ui| {
+            let draft_id = egui::Id::new("diabologenesis_origin_draft");
+            let mut draft = ui.ctx().data(|d| d.get_temp::<String>(draft_id))
+                .unwrap_or_else(|| self.mcp.settings.diabologenesis_origin.clone());
+            ui.add(egui::TextEdit::singleline(&mut draft).hint_text("https://your-worker.workers.dev").desired_width(f32::INFINITY));
+            ui.ctx().data_mut(|d| d.insert_temp(draft_id, draft.clone()));
+            let valid = super::settings::diabologenesis_origin(&draft);
+            ui.horizontal_wrapped(|ui| {
+                if ui.add_enabled(valid.is_some(), egui::Button::new("Apply worker")).clicked() {
+                    // Different origin is a different trust boundary. Rotate credentials.
+                    let origin = valid.clone().unwrap_or_default();
+                    if origin != self.mcp.settings.diabologenesis_origin {
+                        self.mcp.settings.diabologenesis_origin = origin;
+                        self.mcp.settings.session_id = super::settings::new_session_id();
+                        self.mcp.settings.token = super::settings::new_token();
+                        self.mcp.settings.diabologenesis_device_token = super::settings::new_token();
+                        self.mcp.settings.require_token = true;
+                        self.mcp.retry();
+                        changed = true;
+                    }
+                }
+                if ui.button("Local only").clicked() {
+                    self.mcp.settings.diabologenesis_origin.clear();
+                    self.mcp.settings.session_id = super::settings::new_session_id();
+                    self.mcp.settings.token = super::settings::new_token();
+                    self.mcp.settings.diabologenesis_device_token = super::settings::new_token();
+                    self.mcp.retry();
+                    changed = true;
+                    ui.ctx().data_mut(|d| d.insert_temp(draft_id, String::new()));
+                }
+            });
+            if !draft.trim().is_empty() && valid.is_none() {
+                ui.label(RichText::new("Enter an HTTPS origin without a path.").color(theme::warn()));
+            }
+            ui.label(RichText::new("Only connect to a worker you own or trust. Local works without a cloud worker.").size(11.5).color(theme::text_dim()));
+        });
+
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
         {
             let url = self.mcp_current_url();
@@ -866,7 +910,9 @@ impl Editor {
                 });
             });
             let relay_state = self.mcp.web.as_ref().map(|w| w.state());
-            if let Some(msg) = relay_unready_warning(self.mcp.settings.enabled, relay_state.as_ref()) {
+            if cfg!(target_os = "android") && self.mcp.settings.diabologenesis_origin.is_empty() {
+                info_banner(ui, "Local only. Configure your DiaboloGenesis Worker above for remote AI.");
+            } else if let Some(msg) = relay_unready_warning(self.mcp.settings.enabled, relay_state.as_ref()) {
                 ui.add_space(8.0);
                 warning_banner(ui, &msg);
             }
@@ -879,7 +925,10 @@ impl Editor {
         section_heading(ui, "Authentication");
         ui.add_space(8.0);
         setting_row(ui, narrow, "Require Token", |ui| {
-            changed |= toggle_row(ui, &mut self.mcp.settings.require_token, None, touch_sized);
+            #[cfg(not(target_os = "android"))]
+            { changed |= toggle_row(ui, &mut self.mcp.settings.require_token, None, touch_sized); }
+            #[cfg(target_os = "android")]
+            ui.label("Always required in Serena");
         });
         ui.add_space(8.0);
         setting_row(ui, narrow, "Bearer Token", |ui| {
@@ -906,6 +955,8 @@ impl Editor {
                     .clicked()
                 {
                     self.mcp.settings.token = super::settings::new_token();
+                    // DiaboloGenesis has an independent private device credential,
+                    // so token rotation works even if the relay is temporarily offline.
                     changed = true;
                 }
             });

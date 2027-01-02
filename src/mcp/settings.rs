@@ -135,6 +135,10 @@ pub struct McpSettings {
     pub port: u16,
     /// Stable per-browser session id used for the Web MCP relay URL (`/__mcp/<session_id>`).
     pub session_id: String,
+    /// Serena-only independent HTTPS worker origin (no path or credentials).
+    pub diabologenesis_origin: String,
+    /// Private device enrollment credential; never copied into AI client config.
+    pub diabologenesis_device_token: String,
     /// Calls must carry `Authorization: Bearer <token>` (or OAuth 2.1 on Web).
     pub require_token: bool,
     pub token: String,
@@ -148,6 +152,8 @@ impl Default for McpSettings {
             enabled: false,
             port: DEFAULT_PORT,
             session_id: String::new(),
+            diabologenesis_origin: option_env!("DIABOLOGENESIS_ORIGIN").unwrap_or("").to_string(),
+            diabologenesis_device_token: String::new(),
             require_token: true,
             token: String::new(),
             groups: Groups::default(),
@@ -172,6 +178,27 @@ pub fn path() -> Option<PathBuf> {
     {
         None
     }
+}
+
+/// An owner-configured HTTPS origin. No username, password, query or path.
+pub fn diabologenesis_origin(raw: &str) -> Option<String> {
+    let raw = raw.trim().trim_end_matches('/');
+    let host = raw.strip_prefix("https://")?;
+    if host.len() > 253 || !host.contains('.') || host.split('.').any(|label| {
+        label.is_empty() || label.len() > 63 || label.starts_with('-') || label.ends_with('-') ||
+        !label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    }) {
+        return None;
+    }
+    Some(format!("https://{}", host.to_ascii_lowercase()))
+}
+
+pub fn diabologenesis_endpoint(raw: &str, session: &str) -> Option<String> {
+    if !(16..=64).contains(&session.len()) ||
+        !session.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return None;
+    }
+    Some(format!("{}/__mcp/{session}", diabologenesis_origin(raw)?))
 }
 
 impl McpSettings {
@@ -203,6 +230,19 @@ impl McpSettings {
                 .unwrap_or_default()
         };
 
+        #[cfg(target_os = "android")]
+        {
+            s.require_token = true;
+            if s.token.len() < 32 || s.session_id.len() < 16 {
+                s.token = new_token();
+                s.session_id = new_session_id();
+            }
+            if s.diabologenesis_device_token.len() < 32 || s.diabologenesis_device_token == s.token {
+                s.diabologenesis_device_token = new_token();
+                s.session_id = new_session_id();
+            }
+        }
+
         if s.token.len() < 16 {
             s.token = new_token();
         }
@@ -225,7 +265,7 @@ impl McpSettings {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn identity_unsaved(&self, file: &std::path::Path) -> bool {
         match std::fs::read_to_string(file) {
-            Ok(t) => serde_json::from_str::<McpSettings>(&t).is_ok_and(|kept| kept.token != self.token || kept.session_id != self.session_id),
+            Ok(t) => serde_json::from_str::<McpSettings>(&t).is_ok_and(|kept| kept.token != self.token || kept.session_id != self.session_id || kept.diabologenesis_device_token != self.diabologenesis_device_token),
             Err(e) => e.kind() == std::io::ErrorKind::NotFound,
         }
     }
@@ -334,6 +374,17 @@ pub fn new_session_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diabologenesis_endpoint_is_https_origin_only() {
+        assert_eq!(diabologenesis_endpoint(" https://diabolo.example.workers.dev/ ", "0123456789abcdef").as_deref(),
+            Some("https://diabolo.example.workers.dev/__mcp/0123456789abcdef"));
+        for invalid in ["http://example.com", "https://user@example.com", "https://example.com/path",
+            "https://example.com?token=x", "https://example.com:8080", "https://example..com"] {
+            assert!(diabologenesis_origin(invalid).is_none(), "{invalid}");
+        }
+        assert!(diabologenesis_endpoint("https://example.com", "../secret").is_none());
+    }
 
     #[test]
     fn defaults_keep_live_writes_off_and_make_a_token() {

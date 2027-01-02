@@ -1,0 +1,60 @@
+name: DiaboloGenesis Worker
+on:
+  push:
+    branches: [serena-diabologenesis]
+    paths: ['diabologenesis/**', '.github/workflows/diabologenesis.yml']
+  pull_request:
+    paths: ['diabologenesis/**', '.github/workflows/diabologenesis.yml']
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Deploy the verified Worker to your Cloudflare account'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: diabologenesis-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: diabologenesis
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: diabologenesis/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx --no-install wrangler deploy --dry-run
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref_name == 'serena-diabologenesis'
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: diabologenesis
+    defaults:
+      run:
+        working-directory: diabologenesis
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: diabologenesis/package-lock.json
+      - run: npm ci
+      - name: Deploy owned Cloudflare Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npx --no-install wrangler deploy

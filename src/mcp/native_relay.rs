@@ -70,6 +70,7 @@ struct SharedState {
     info: J,
     session_id: String,
     token: String,
+    device_token: Option<String>,
     require_token: bool,
     ctx: Option<egui::Context>,
 }
@@ -300,15 +301,18 @@ fn relay_worker(
                 configure_stream(ws.get_mut());
                 let reg = {
                     let st = shared.lock().unwrap();
-                    json!({
+                    let mut frame = json!({
                         "type": "register",
                         "session": st.session_id,
                         "token": st.token,
                         "require_token": st.require_token,
                         "info": st.info,
                         "visible": true,
-                    })
-                    .to_string()
+                    });
+                    if let Some(device_token) = &st.device_token {
+                        frame["device_token"] = json!(device_token);
+                    }
+                    frame.to_string()
                 };
                 if let Err(e) = ws.send(Message::Text(reg.into())) {
                     attempt = attempt.saturating_add(1);
@@ -768,9 +772,39 @@ impl WebTransport {
         ctx: egui::Context,
         keepalive: KeepaliveConfig,
     ) -> Self {
+        Self::start_with_device_config(ws_url, session_id, token, None, require_token, info, ctx, keepalive)
+    }
+
+    /// Serena's independent Worker authenticates the device separately from AI clients.
+    pub fn start_with_diabologenesis(
+        ws_url: String,
+        session_id: String,
+        token: String,
+        device_token: String,
+        info: J,
+        ctx: egui::Context,
+    ) -> Self {
+        Self::start_with_device_config(ws_url, session_id, token, Some(device_token), true, info, ctx, KeepaliveConfig::default())
+    }
+
+    fn start_with_device_config(
+        ws_url: String,
+        session_id: String,
+        token: String,
+        device_token: Option<String>,
+        require_token: bool,
+        info: J,
+        ctx: egui::Context,
+        keepalive: KeepaliveConfig,
+    ) -> Self {
+        let mcp_url = if device_token.is_some() {
+            ws_url.replacen("wss://", "https://", 1).replacen("/__mcp_ws/", "/__mcp/", 1)
+        } else {
+            fallback_mcp_url(&session_id)
+        };
         let shared = Arc::new(Mutex::new(SharedState {
             state: WebState::Connecting,
-            mcp_url: Some(fallback_mcp_url(&session_id)),
+            mcp_url: Some(mcp_url),
             incoming_jobs: VecDeque::new(),
             auth_requests: VecDeque::new(),
             clients: Vec::new(),
@@ -778,6 +812,7 @@ impl WebTransport {
             info,
             session_id,
             token,
+            device_token,
             require_token,
             ctx: Some(ctx),
         }));

@@ -604,12 +604,16 @@ impl Mcp {
         {
             self.port().map(|p| format!("http://127.0.0.1:{p}/mcp"))
         }
-        #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
+        #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
         {
-            self.web
-                .as_ref()
-                .and_then(|w| w.mcp_url())
+            self.web.as_ref().and_then(|w| w.mcp_url())
                 .or_else(|| Some(web_transport::fallback_mcp_url(&self.settings.session_id)))
+        }
+        #[cfg(target_os = "android")]
+        {
+            // Serena must never silently route to the inherited public relay.
+            settings::diabologenesis_endpoint(&self.settings.diabologenesis_origin, &self.settings.session_id)
+                .or_else(|| Some(self.local_url()))
         }
     }
 
@@ -696,6 +700,13 @@ impl Mcp {
     #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
     fn sync_server_web(&mut self, ctx: &egui::Context, info: &J) {
         let want = self.wanted();
+        #[cfg(target_os = "android")]
+        let endpoint = settings::diabologenesis_endpoint(&self.settings.diabologenesis_origin, &self.settings.session_id);
+        #[cfg(target_os = "android")]
+        if endpoint.is_none() {
+            self.web = None; // Local server remains available.
+            return;
+        }
         if self
             .web
             .as_ref()
@@ -704,13 +715,18 @@ impl Mcp {
             self.stop_server();
         }
         if want && self.web.is_none() && self.error.is_none() {
-            self.web = Some(web_transport::WebTransport::start(
-                self.settings.session_id.clone(),
-                self.settings.token.clone(),
-                self.settings.require_token,
-                info.clone(),
-                ctx.clone(),
-            ));
+            #[cfg(not(target_os = "android"))]
+            let transport = web_transport::WebTransport::start(
+                self.settings.session_id.clone(), self.settings.token.clone(),
+                self.settings.require_token, info.clone(), ctx.clone(),
+            );
+            #[cfg(target_os = "android")]
+            let transport = web_transport::WebTransport::start_with_diabologenesis(
+                endpoint.expect("validated endpoint").replacen("https://", "wss://", 1).replacen("/__mcp/", "/__mcp_ws/", 1),
+                self.settings.session_id.clone(), self.settings.token.clone(),
+                self.settings.diabologenesis_device_token.clone(), info.clone(), ctx.clone(),
+            );
+            self.web = Some(transport);
         } else if !want && self.web.is_some() {
             self.stop_server();
         }

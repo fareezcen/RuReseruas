@@ -1,26 +1,93 @@
 <div align="center">
 
-<img src="assets/icons/rustudio-256.png" alt="RuGENESIS Android app icon" width="144" />
+# RuReseruas
+### Android-first AI game development
 
-# RuGENESIS
+**Two editions. Two philosophies. One ecosystem.**
 
-### The Android-first, AI-native game development workspace
-
-**HP KENTANG JUGA BISA GORENG GORENG BIKIN GAME ROBLOX.**
-
-[![Android](https://img.shields.io/badge/Android-9%2B-141414?style=flat-square&logo=android&logoColor=white)](https://github.com/fareezcen/RuReseruas/releases)
-[![ARM](https://img.shields.io/badge/ARM-32bit%20%7C%2064bit-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases)
-[![Latest preview](https://img.shields.io/badge/Available-v0.6.0%20Ascension-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension)
-[![Next](https://img.shields.io/badge/In%20development-777%20Genesis-30B5A5?style=flat-square)](https://github.com/fareezcen/RuReseruas/pull/1)
+[![Classic](https://img.shields.io/badge/Classic-v0.6.0%20Ascension-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension)
+[![Serena](https://img.shields.io/badge/Serena-v0.8%20Anhilator-FF238E?style=flat-square)](#rureseruas-serena--v08)
+[![Launch target](https://img.shields.io/badge/Target%20launch-04%20Jan%202027-F02D80?style=flat-square)](docs/SERENA-ROADMAP.md)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-141414?style=flat-square)](LICENSE)
 
-[Download](#download) · [Choose a version](#choose-your-version) · [Features](#what-makes-rugenesis-different) · [777 — Genesis](#777--genesis) · [MCP guide](#connect-an-ai) · [Credits](#credits--license)
+[Classic downloads](#download) · [Choose a version](#choose-your-version) · [Serena](#rureseruas-serena--v08) · [MCP comparison](#mcp-rustudio-vs-diabologenesis) · [Roadmap & patch notes](docs/SERENA-ROADMAP.md)
 
 </div>
 
+<table>
+<tr>
+<td align="center" width="50%"><img src="assets/icons/rustudio-256.png" alt="Original RuReseruas icon" width="140"/><br/><strong>RuReseruas Classic</strong><br/>Built for the potato.<br/><a href="#download">Download Classic</a></td>
+<td align="center" width="50%"><img src="assets/branding/rureseruas-serena.webp" alt="RuReseruas Serena app icon: neon pink eye" width="140"/><br/><strong>RuReseruas Serena</strong><br/>Anhilator Edition · Built for execution.<br/><a href="docs/SERENA-ROADMAP.md">Upcoming v0.8</a></td>
+</tr>
+</table>
+
+Classic remains available as the original low-resource-oriented RuReseruas product line. **Serena is a separately branded edition** with a new priority: high-throughput AI development and autonomous workflows rather than optimizing primarily for low-end phones. Existing releases and downloads remain available. Separate Android package IDs, signing and side-by-side installation are implementation decisions to validate before release.
+
 ---
 
-## What is RuGENESIS?
+## RuReseruas Serena — v0.8
+
+<div align="center">
+<img src="assets/branding/rureseruas-serena.webp" alt="Official Serena edition artwork" width="210"/>
+
+### ANHILATOR EDITION
+
+**Built for execution. Engineered for autonomy.**
+
+**Coming soon — target launch Monday, 4 January 2027 (WIB).**
+
+</div>
+
+Serena is a major planned rework, not a replacement for Classic. The release target is conditional on build, integration and physical-device testing; an APK is not yet available.
+
+| Planned area | Direction |
+| :--- | :--- |
+| Anhilator Architecture | High-throughput scheduling, parallel safe work, headless processing and task recovery |
+| DiaboloGenesis MCP | Independent server, relay, capability discovery and cross-editor routing |
+| Diablo Mode | Highest application performance profile within Android's resource and thermal limits |
+| Diabolo Vision 2.0 | Floating AI heads with visible eyes, direction, individual POV and field of view |
+| RuOrganize 2.0 | Director/Worker coordination, persistent tasks, autonomous QA and conflict prevention |
+| Serena Brain | Persistent shared project knowledge and error/solution history |
+| RuMeshier 2.0 | Visual and full headless modeling, expanded geometry tools and asset transfer |
+| RuStudio rework | Tool parity audit, independent cameras, automated tests, recovery and undo |
+| Serena Interface | Sakura ASCII boot, R-to-S transformation and a distinct visual identity |
+| Stability and optimization | ARM32/ARM64 validation, diagnostics and bounded resource management |
+| Serena Desktop 2.0 | Modern desktop shell, movable/resizable windows, snap layouts and independent UI scaling |
+
+[Read the complete v0.8 roadmap, planned patch notes and launch gates →](docs/SERENA-ROADMAP.md)
+
+**Development branch:** [Serena / DiaboloGenesis Worker](https://github.com/fareezcen/RuReseruas/tree/serena-diabologenesis/diabologenesis) — independent Cloudflare Worker source, native transport configuration, and preview test suite. Cloud deployment and Android release are still pending.
+
+## MCP RuStudio vs DiaboloGenesis
+
+<div align="center">
+<img src="assets/branding/diabologenesis.webp" alt="Official DiaboloGenesis MCP artwork: red and black emblem" width="180"/>
+
+### DIABOLOGENESIS MCP
+
+*One protocol. Multiple minds.*
+
+</div>
+
+DiaboloGenesis is Serena's **planned independent MCP infrastructure**, while Classic retains the existing inherited RuStudio MCP path. It will implement standard MCP and preserve compatible editor tools rather than replacing the protocol.
+
+| Capability | RuStudio MCP — inherited baseline in Classic | DiaboloGenesis — planned for Serena |
+| :--- | :--- | :--- |
+| Protocol | MCP | MCP with compatibility layer |
+| Transport | Existing editor server / upstream relay configuration | Independent native server and authenticated HTTPS relay; local option |
+| Scope | Editor and supported Studio tools | RuStudio, RuMeshier, RuOrganize, Serena Brain, desktop and performance APIs |
+| Visual feedback | Editor screenshot / camera tools, subject to Android surface limits | Per-agent visible POV, direction, on-demand screenshots and offscreen target |
+| Collaboration | Supported editor / Team Create features; Genesis preview adds experimental agent coordination | Session-scoped roles, durable tasks, safe parallel changes and coordination |
+| Headless modeling | Genesis preview includes bounded CPU mesh and wireframe snapshot tools | Expanded full headless RuMeshier workflow, mixed visual/headless operation |
+| Diagnostics | Existing MCP activity, tool groups and error messages | Capability scanner, MCP Doctor and structured error/recovery tools |
+| Permissions | Existing connection, tool groups and write confirmations | Scoped module/operation permissions, audit trails and stop controls |
+| Autonomy | External client drives tool calls; 777 preview has polling workflow | Persistent plan/execute/verify loop driven by compatible active AI clients or runtime |
+
+This comparison describes the inherited implementation in this repository and Serena's design targets, not an exhaustive upstream RuStudio feature comparison or a claim of measured superiority. Independent relay deployment, client compatibility and performance still need verification. MCP is not itself an AI model.
+
+---
+
+## RuReseruas Classic — RuGENESIS
 
 RuGENESIS is the desktop-like workspace inside **RuReseruas**, an independent, performance-first Android fork of [rustudio](https://github.com/rustudio-org/rustudio). It combines a Roblox place editor, an AI-first workflow, device performance controls and a lightweight desktop shell.
 
@@ -55,7 +122,8 @@ It is built for developers who want to create games on a phone — including old
 | [0.4.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.4.0-phantom) | Phantom Awakening | Core AI-first performance controls | Legacy preview |
 | [0.5.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.5.0-overmind) | Overmind Awakening | The original RuGENESIS desktop, RuWeb and local music | **Recommended alternative** |
 | [0.6.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension) | Ascension Awakening | Most feature-complete available release, improved notch and AI cameras | **Recommended** |
-| [0.7.0](https://github.com/fareezcen/RuReseruas/pull/1) | 777 — Genesis | Experimental multi-agent development and RuMeshier | **Release build; see Actions** |
+| [0.7.0](https://github.com/fareezcen/RuReseruas/pull/1) | 777 — Genesis | Experimental multi-agent development and RuMeshier | **In development; not released** |
+| 0.8 (Serena) | Anhilator Edition | Independent high-throughput AI development | **Target 4 Jan 2027; not released** |
 
 If your phone struggles with decorative animations, try the Potato performance profile in v0.5/v0.6 before downgrading. Physical-device performance varies by GPU, RAM, drivers and project complexity.
 
@@ -114,16 +182,16 @@ Existing Android foreground-service support allows some CPU-only operations whil
 
 *Seven features. A new year. A new beginning.*
 
-**v0.7.0 · 777 release build**
+**v0.7.0 · development preview**
 
 </div>
 
-777 evolves RuGENESIS into a coordinated, multi-agent development workspace. The seven headline features are:
+The v0.7 experimental milestone evolves RuGENESIS into a coordinated, multi-agent development workspace. The seven headline features are:
 
 | # | Feature | Preview scope |
 | :-: | :--- | :--- |
 | 01 | **RuMeshier** | CPU-only low-poly geometry, explicit vertices/triangles, independent orbit camera and on-demand wireframe PNG snapshots. |
-| 02 | **RuOrganize** | Owner-selected agent roles, Director task delegation, messages, broadcasts, task status and autonomous role-based stages. |
+| 02 | **RuOrganize** | Owner-selected agent roles, Director task delegation, messages, broadcasts and task status. |
 | 03 | **Genesis MCP 2.0** | Group same-name client sessions in the UI while deriving distinct identities from validated MCP sessions. |
 | 04 | **Genesis Bridge** | Transfer an agent's mesh as OBJ through the existing RuStudio asset importer. |
 | 05 | **Genesis Notch Upgrade** | Show an indicator when a connected agent is working in RuMeshier. |
@@ -148,15 +216,11 @@ Existing Android foreground-service support allows some CPU-only operations whil
 
 With two independent compatible AI sessions, the owner can assign one Director and one Worker. The Director can split tasks and also contribute as a developer. The Worker can create mesh geometry, request an image from its own mesh camera, import the model into Studio, and report completion. The owner can view explicit agent communication and give tasks to each registered agent.
 
-### Autonomous workflow — RuOrganize
-
-Enter sequential `Role | task` lines (up to 8), select agent roles, and press Start workflow. Active clients call `genesis_team` with `action: claim`, mark tasks `done` or `failed`, and poll again. Each stage opens only when the preceding stage succeeds. The owner can pause, retry a failed step or stop; cancellation is cooperative. The queue is held in memory, without a local AI model or an always-on phone polling loop.
-
 ### Why headless?
 
 The intended workflow avoids continuously rendering a 3D viewport just to observe progress. RuMeshier generates a small, on-demand CPU-rendered wireframe PNG. A compatible AI client can inspect those images while project data remains available to the editor. RuStudio still uses its existing on-demand GPU screenshot path and physical Android surface requirement.
 
-**Preview limitations:** 777 is an experimental release; the APKs are only published after the release pipeline passes. Mesh editing does not yet provide Blender parity, a full manual 3D interface, UVs, materials or rigging. Messages, tasks and meshes are bounded in process memory, not durable shared storage. Object-level edit locking, autonomous model-provider scheduling and fully offscreen Studio GPU rendering are future work. The new agent tools require the updated trusted HTTPS relay; the upstream public relay may not expose the required session identity extension. Agents must actively poll their inbox, tasks and workflow claims.
+**Preview limitations:** The 777 source is not a production release. Mesh editing does not yet provide Blender parity, a full manual 3D interface, UVs, materials or rigging. Messages, tasks and meshes are bounded in process memory, not durable shared storage. Object-level edit locking, autonomous model-provider scheduling and fully offscreen Studio GPU rendering are future work. The new agent tools require the updated trusted HTTPS relay; the upstream public relay may not expose the required session identity extension. Agents must actively poll their inbox and tasks.
 
 [Track the 777 development branch](https://github.com/fareezcen/RuReseruas/tree/genesis-collective-preview) · [Read the implementation guide](https://github.com/fareezcen/RuReseruas/blob/genesis-collective-preview/docs/GENESIS-COLLECTIVE.md) · [Review progress](https://github.com/fareezcen/RuReseruas/pull/1)
 
@@ -170,7 +234,7 @@ The intended workflow avoids continuously rendering a 3D viewport just to observ
 6. Ask it to inspect, edit or test your project.
 7. Minimize Studio or enable AI Only when you do not need continuous visual feedback.
 
-For 777 — Genesis, connect two independent initialized sessions to one compatible updated MCP relay, then have each register using `genesis_team` and set roles in RuOrganize.
+For the future 777 preview, connect two independent initialized sessions to one compatible updated MCP relay, then have each register using `genesis_team` and set roles in RuOrganize.
 
 **Important:** MCP is the connection and tooling protocol, not an AI model or subscription. Each agent needs an active AI client or a configured model runtime. A single MCP endpoint does not automatically create multiple AI instances.
 
@@ -180,7 +244,7 @@ This repository preserves the imported upstream Rust source and Android build pi
 
 - Android APKs: ARMv7, AArch64 and Universal where the release workflow provides them.
 - Existing released APKs are checked for Android package ID, ABI, ELF architecture, signing and checksums.
-- The 777 release workflow compiles ARM32, ARM64 and Universal, runs the RuOrganize state-machine and MCP relay tests, and publishes verified artifacts.
+- The 777 preview has a separate CI workflow for ARM32/ARM64 and MCP relay tests.
 - Physical-device runtime, thermal and memory benchmarking remain important; CI verification is not a guarantee of performance on every device.
 
 [GitHub Actions](https://github.com/fareezcen/RuReseruas/actions) · [Issues](https://github.com/fareezcen/RuReseruas/issues) · [Upstream development guide](docs/DEVELOPING.md)
@@ -207,4 +271,3 @@ This is an unofficial project. It is not affiliated with, endorsed by or a repla
 **Built for the potato. Ready for the next genesis.**
 
 </div>
-
