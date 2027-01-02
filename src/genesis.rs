@@ -454,8 +454,10 @@ fn presence_controls(ed: &mut Editor,ui: &mut Ui,s: &mut State){
 pub fn paint_presence(ed:&Editor,p:&egui::Painter,r:Rect) {
     if ed.game.is_playing() || rs::ai_only_mode() {return;}
     let t=(p.ctx().input(|i|i.time)*15.).floor() as f32 / 15.;
+    let online:std::collections::HashSet<_>=ed.mcp.clients().into_iter().map(|c|c.name).collect();
     for (i,(name,cam)) in ed.mcp.genesis_cameras.iter().enumerate() {
-        if ed.mcp.genesis_pov.as_ref()==Some(name){continue;}
+        // Keep a short camera cache for reconnects, but never render offline markers.
+        if !online.contains(name)||ed.mcp.genesis_pov.as_ref()==Some(name){continue;}
         let center=cam.pos+glam::Vec3::Y*(0.7+(t*2.+i as f32).sin()*0.12);
         let Some(c)=ed.game.cam.project(r,center) else{continue;};
         if !r.expand(40.).contains(c){continue;}

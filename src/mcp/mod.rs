@@ -942,17 +942,17 @@ impl crate::app::Editor {
         #[cfg(target_os = "android")]
         {
             let names: std::collections::HashSet<_> = self.mcp.clients().into_iter().map(|c|c.name).collect();
-            for name in names {
+            for name in &names {
                 self.mcp.genesis_seen.insert(name.clone(),Instant::now());
-                if !self.mcp.genesis_cameras.contains_key(&name) && self.mcp.genesis_cameras.len()<64 {
-                    self.mcp.genesis_cameras.insert(name,genesis_initial_camera(&self.game.cam));
+                if !self.mcp.genesis_cameras.contains_key(name) && self.mcp.genesis_cameras.len()<64 {
+                    self.mcp.genesis_cameras.insert(name.clone(),genesis_initial_camera(&self.game.cam));
                 }
             }
             self.mcp.genesis_seen.retain(|_,at| at.elapsed()<Duration::from_secs(60));
             let seen=&self.mcp.genesis_seen;
             let owner=&self.mcp.genesis_visual_owner;
             self.mcp.genesis_cameras.retain(|name,_| seen.contains_key(name)||owner.as_ref()==Some(name));
-            if self.mcp.genesis_pov.as_ref().is_some_and(|n| !self.mcp.genesis_cameras.contains_key(n)) {
+            if self.mcp.genesis_pov.as_ref().is_some_and(|n| !names.contains(n)||!self.mcp.genesis_cameras.contains_key(n)) {
                 self.mcp.genesis_pov = None;
             }
         }

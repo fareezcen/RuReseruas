@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {writeFileSync} from "node:fs";
 import worker,{DeviceSession} from "../src/worker.mjs";
 
 const host="https://diabolo.example.workers.dev", sid="0123456789abcdef", otherSid="fedcba9876543210";
@@ -160,4 +161,103 @@ test("token rotation revokes old owner credentials and initialized sessions",asy
   await register(h,h.socket(),ownerToken);
   assert.equal((await init(h,attacker)).status,401);
   assert.equal((await init(h,ownerToken)).status,200);
+});
+
+async function registerOAuth(h,name="OpenAI MCP (Codex)"){
+  const uri="https://ai.example/callback";
+  const res=await h.relay.fetch(post(resource+"/register",{client_name:name,redirect_uris:[uri],token_endpoint_auth_method:"none"}));
+  assert.equal(res.status,201);
+  return {client:(await res.json()).client_id,uri};
+}
+async function approveOAuth(h,ws,registration){
+  const {client,uri}=registration;
+  const query=new URLSearchParams({client_id:client,redirect_uri:uri,response_type:"code",code_challenge:challenge,code_challenge_method:"S256",state:"test-state",resource,scope:"mcp"});
+  const auth=await h.relay.fetch(request(resource+"/authorize?"+query));
+  assert.equal(auth.status,302);
+  const pending=auth.headers.get("location");
+  const frame=ws.frames.findLast(m=>m.type==="auth_request");assert.equal(frame.client_id,client);
+  await send(h.relay,ws,{type:"auth_decision",auth_id:frame.auth_id,approved:true});
+  const approved=await h.relay.fetch(request(pending));assert.equal(approved.status,302);
+  const code=new URL(approved.headers.get("location")).searchParams.get("code");
+  const issued=await form(h,"/token",{grant_type:"authorization_code",client_id:client,code,redirect_uri:uri,code_verifier:verifier,resource});
+  assert.equal(issued.status,200);return issued.json();
+}
+async function openSession(h,token,name){
+  const res=await init(h,token,name); assert.equal(res.status,200);
+  const id=res.headers.get("Mcp-Session-Id");assert.ok(id);return id;
+}
+function toolFrame(ws,id){return ws.frames.findLast(f=>f.type==="request"&&f.message.id===id);}
+function visible(ws){return ws.frames.findLast(f=>f.type==="clients").clients;}
+const closeSession=(h,token,session)=>h.relay.fetch(request(resource,{method:"DELETE",headers:{Authorization:"Bearer "+token,"Mcp-Session-Id":session}}));
+
+test("SERENA-001: three-stage workflow/agent identity survives session churn, refresh and hibernation",async()=>{
+  const h=make(),ws=await register(h),reg=await registerOAuth(h);
+  let tokens=await approveOAuth(h,ws,reg);
+  const frames=[],transportSessions=new Set();
+  for(let stage=0;stage<3;stage++){
+    for(const [step,name,args] of [[0,"genesis_team",{action:"claim"}],[1,"run_luau",{code:"return 1"}],[2,"genesis_team",{action:"update",task:stage+1,status:"done"}]]){
+      const session=await openSession(h,tokens.access_token,"Different initialize display "+stage+"-"+step);
+      transportSessions.add(session);
+      const id=100+stage*3+step;
+      const response=await rpc(h,{id,method:"tools/call",params:{name,arguments:args}},tokens.access_token,session,step===1?{Accept:"text/event-stream"}:{});
+      assert.equal(response.status,200);await response.text();
+      const f=toolFrame(ws,id);assert.equal(f.agent_id,f.agent_session);assert.match(f.agent_id,/^[a-f0-9]{64}$/);
+      frames.push({stage,step,name:f.client,agent:f.agent_id});
+      assert.equal(visible(ws).length,1);
+      if(stage===0&&step===0){
+        const refreshed=await form(h,"/token",{grant_type:"refresh_token",client_id:reg.client,refresh_token:tokens.refresh_token,resource});
+        assert.equal(refreshed.status,200);tokens=await refreshed.json();
+        h.hibernate();
+        assert.equal((await rpc(h,{id:99,method:"tools/list"},tokens.access_token,session)).status,200);
+      }
+    }
+  }
+  assert.equal(transportSessions.size,9);
+  assert.equal(new Set(frames.map(f=>f.agent)).size,1);
+  assert.equal(new Set(frames.map(f=>f.name)).size,1);
+  assert.equal(visible(ws)[0].id,frames[0].agent);
+  // CI hands these actual forwarded identities to Rust's real Team state test.
+  if(process.env.SERENA_IDENTITY_FIXTURE) writeFileSync(process.env.SERENA_IDENTITY_FIXTURE,JSON.stringify(frames));
+  // A frequently reinitialized client does not exhaust the device's room.
+  for(let i=0;i<40;i++)await openSession(h,tokens.access_token);
+  assert.ok(h.relay.clients.size<=8);assert.equal(visible(ws).length,1);
+});
+
+test("SERENA-001: independent approved grants stay isolated, including same OAuth registration and name",async()=>{
+  const h=make(),ws=await register(h),reg=await registerOAuth(h);
+  const a=await approveOAuth(h,ws,reg),b=await approveOAuth(h,ws,reg);
+  const sa=await openSession(h,a.access_token),sb=await openSession(h,b.access_token);
+  assert.equal((await rpc(h,{id:10,method:"tools/list"},b.access_token,sa)).status,404);
+  await rpc(h,{id:11,method:"tools/call",params:{name:"genesis_team",arguments:{action:"claim"}}},a.access_token,sa);
+  await rpc(h,{id:12,method:"tools/call",params:{name:"genesis_team",arguments:{action:"claim"}}},b.access_token,sb);
+  assert.notEqual(toolFrame(ws,11).agent_id,toolFrame(ws,12).agent_id);
+  assert.equal(visible(ws).length,2);
+  assert.equal((await closeSession(h,a.access_token,sa)).status,200);
+  assert.equal(visible(ws).length,1);assert.equal(visible(ws)[0].id,toolFrame(ws,12).agent_id);
+});
+
+test("SERENA-001: legacy grant migration, multi-session disconnect and stale presence",async()=>{
+  const h=make(),ws=await register(h),reg=await registerOAuth(h);
+  let t=await approveOAuth(h,ws,reg);
+  // Simulate pre-hotfix stored credentials that have no grant field.
+  for(const prefix of ["access:","refresh:"]){for(const [key,record] of await h.ctx.storage.list({prefix})){delete record.grant;await h.ctx.storage.put(key,record);}}
+  const a=await openSession(h,t.access_token,"Legacy agent label");
+  const legacy=await h.ctx.storage.get("mcp_clients");
+  for(const [,record] of legacy){delete record.agent;record.name="Legacy agent label";}
+  await h.ctx.storage.put("mcp_clients",legacy);h.hibernate();
+  const b=await openSession(h,t.access_token,"New initialize label");
+  assert.equal(visible(ws).length,1);
+  const stable=visible(ws)[0].id;assert.equal(visible(ws)[0].name,"OpenAI MCP (Codex)");
+  const refreshed=await form(h,"/token",{grant_type:"refresh_token",client_id:reg.client,refresh_token:t.refresh_token,resource});
+  assert.equal(refreshed.status,200);t=await refreshed.json();
+  assert.equal((await rpc(h,{id:21,method:"tools/call",params:{name:"genesis_team"}},t.access_token,a)).status,200);
+  assert.equal(toolFrame(ws,21).agent_id,stable);
+  assert.equal((await closeSession(h,t.access_token,a)).status,200);
+  assert.equal(visible(ws).length,1);
+  h.relay.clients.get(b).lastSeen=Date.now()-11*60_000;h.relay.lastPresenceAt=0;
+  await send(h.relay,ws,{type:"ping"});
+  assert.equal(visible(ws).length,0);
+  assert.equal((await rpc(h,{id:22,method:"tools/call",params:{name:"genesis_team"}},t.access_token,b)).status,200);
+  assert.equal(visible(ws).length,1);assert.equal(visible(ws)[0].id,stable);
+  assert.equal((await closeSession(h,t.access_token,b)).status,200);assert.equal(visible(ws).length,0);
 });

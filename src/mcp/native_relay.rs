@@ -566,6 +566,7 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
             *attempt = 0;
             let mut st = shared.lock().unwrap();
             st.state = WebState::Connected;
+            st.clients.clear(); // wait for the fresh relay presence snapshot
             if let Some(u) = msg.get("mcp_url").and_then(|v| v.as_str()) {
                 st.mcp_url = Some(u.to_string());
             }
@@ -638,7 +639,7 @@ fn handle_relay_frame(text: &str, shared: &Arc<Mutex<SharedState>>, attempt: &mu
         "request" => {
             let req_id = msg.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let base = msg.get("client").and_then(|v| v.as_str()).unwrap_or("client");
-            let client = msg.get("agent_session").and_then(|v|v.as_str()).map(|id|super::server::genesis_identity(base,id)).unwrap_or_else(||crate::genesis_team::group_name(base).to_string());
+            let client = msg.get("agent_id").and_then(|v|v.as_str()).or_else(||msg.get("agent_session").and_then(|v|v.as_str())).map(|id|super::server::genesis_identity(base,id)).unwrap_or_else(||crate::genesis_team::group_name(base).to_string());
             let rpc = msg.get("message").cloned().unwrap_or(J::Null);
             let method = rpc.get("method").and_then(|m| m.as_str()).unwrap_or("");
             if method == "tools/call" {
@@ -833,7 +834,9 @@ impl WebTransport {
     }
 
     pub fn clients(&self) -> Vec<ClientInfo> {
-        self.shared.lock().unwrap().clients.iter().filter(|c|c.last_seen.elapsed()<super::server::CLIENT_IDLE).cloned().collect()
+        let st=self.shared.lock().unwrap();
+        if st.state!=WebState::Connected {return Vec::new();}
+        st.clients.iter().filter(|c|c.last_seen.elapsed()<super::server::CLIENT_IDLE).cloned().collect()
     }
 
     pub fn oauth_clients(&self) -> Vec<OAuthClient> {

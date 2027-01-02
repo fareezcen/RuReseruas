@@ -33,7 +33,9 @@ const MAX_BODY: usize = 64 << 20;
 /// How long a connection's thread waits for the editor to answer a call.
 #[cfg(not(target_arch = "wasm32"))]
 const CALL_TIMEOUT: Duration = Duration::from_secs(20 * 60);
-/// A non-secret, per-session identity for cameras and agent permissions.
+/// A non-secret identity for cameras and agent permissions. Serena's relay
+/// supplies a persistent authenticated logical ID; local/legacy transports may
+/// still supply a session-scoped ID.
 pub(crate) fn genesis_identity(name:&str, id:&str)->String {
     use sha2::{Digest,Sha256};
     let digest=format!("{:x}",Sha256::digest(id.as_bytes()));

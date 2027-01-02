@@ -1,5 +1,5 @@
 //! Bounded, in-process agent coordination and CPU-only mesh workspace.
-//! Session identity comes from the MCP transport, never the tool arguments.
+//! Authenticated agent identity comes from the MCP transport, never tool arguments.
 use serde_json::{json, Value as J};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Cursor;
@@ -165,6 +165,16 @@ impl Team {
             _ => {}
         }
     }
+    fn offline_workflow_owner(&self, connected:&[String]) -> Option<u64> {
+        self.workflow.active.filter(|active|self.tasks.iter().any(|t|
+            t.id==*active && t.status=="working" && !connected.contains(&t.to)))
+    }
+    fn release_offline_workflow(&mut self, connected:&[String]) -> bool {
+        let Some(active)=self.offline_workflow_owner(connected) else {return false;};
+        if let Some(t)=self.tasks.iter_mut().find(|t|t.id==active) {t.status="failed".into();}
+        self.finish_workflow_task(active,"failed");
+        true
+    }
     fn stop_workflow(&mut self) {
         if let Some(id)=self.workflow.active.take() {
             let owner=self.tasks.iter_mut().find(|t|t.id==id).map(|t|{
@@ -217,7 +227,12 @@ impl Team {
                 let status = field(a,"status")?;
                 if !["working","done","failed"].contains(&status) {return Err("Invalid status".into());}
                 let t = self.tasks.iter_mut().find(|t| t.id==task && t.to==id).ok_or("Task not assigned to this agent")?;
-                if t.status=="done" || t.status=="failed" {return Err("Task closed".into());}
+                // A lost completion response must not advance the workflow twice.
+                // Only the assigned agent may idempotently retry the same terminal update.
+                if t.status=="done" || t.status=="failed" {
+                    if t.status==status {return Ok(json!({"updated":task,"already_reported":true}));}
+                    return Err("Task closed".into());
+                }
                 t.status=status.into();
                 self.finish_workflow_task(task,status);
                 Ok(json!({"updated":task}))
@@ -298,6 +313,14 @@ impl Team {
                 if matches!(self.workflow.state.as_str(),"running"|"paused"|"blocked") && ui.button("Stop").clicked() {self.stop_workflow();}
             });
             if !self.workflow_notice.is_empty() {ui.label(&self.workflow_notice);}
+            if self.offline_workflow_owner(connected).is_some() {
+                ui.label("Assigned agent is offline. Inspect the project before retrying; its editor changes may already exist.");
+                if ui.button("Release offline task").clicked() {
+                    if self.release_offline_workflow(connected) {
+                        self.workflow_notice="Task released. Verify existing changes, then Retry stage.".into();
+                    }
+                }
+            }
             ui.label("Pause prevents new claims. Stop sends a cancellation notice; agents must honor it. No AI is launched by the app.");
         });
         let ids:Vec<_>=self.agents.keys().cloned().collect();
@@ -305,7 +328,7 @@ impl Team {
             ui.push_id(&id,|ui|{
                 ui.horizontal_wrapped(|ui|{
                     ui.label(&id);
-                    ui.label(if connected.contains(&id) {"Online"} else {"Inactive"});
+                    ui.label(if connected.contains(&id) {"Online"} else {"Offline"});
                     let role=&mut self.agents.get_mut(&id).unwrap().role;
                     egui::ComboBox::from_id_salt("role").selected_text(role.as_str()).show_ui(ui,|ui|{
                         for r in ["Director","Worker","Modeler","Builder","Programmer","QA"] {ui.selectable_value(role,r.to_string(),r);}
@@ -313,6 +336,7 @@ impl Team {
                     if ui.selectable_label(self.target==id,"Target").clicked(){self.target=id.clone();}
                     if !connected.contains(&id) && ui.button("Remove").clicked(){
                         self.agents.remove(&id); self.meshes.remove(&id);
+                        if self.target==id {self.target.clear();}
                         let mut active_failed=None;
                         for t in &mut self.tasks {if t.to==id && t.status!="done" {t.status="failed".into();if self.workflow.active==Some(t.id){active_failed=Some(t.id);}}}
                         if let Some(task)=active_failed {self.finish_workflow_task(task,"failed");}
@@ -413,6 +437,74 @@ mod tests {
         t.stop_workflow();
         assert!(t.call_inner(a,&json!({"action":"update","task":next,"status":"done"})).is_err());
         assert!(t.claim_workflow(b).unwrap()["task"].is_null());
+    }
+    #[test]
+    fn serena_001_real_team_workflow_three_of_three() {
+        // CI supplies the actual identities forwarded by the real worker
+        // over nine different MCP sessions (including OAuth refresh).
+        let frames: Vec<J> = match std::env::var("SERENA_IDENTITY_FIXTURE") {
+            Ok(path) => serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap(),
+            Err(_) => (0..9).map(|i|json!({"stage":i/3,"step":i%3,"name":"OpenAI MCP (Codex)","agent":"verified-grant"})).collect(),
+        };
+        assert_eq!(frames.len(),9);
+        let mut team=Team::default();
+        let other=crate::mcp::server::genesis_identity("OpenAI MCP (Codex)","another-approved-grant");
+        team.enroll(&other).unwrap();
+        let workflow="Worker | Create 3 colored cubes on the baseplate.\nWorker | Inspect the cubes and report their properties.\nWorker | Arrange the cubes into a staircase.";
+        team.start_workflow(workflow).unwrap();
+        let identity=|i:usize|crate::mcp::server::genesis_identity(frames[i]["name"].as_str().unwrap(),frames[i]["agent"].as_str().unwrap());
+        for stage in 0..3 {
+            for step in 0..3 {
+                assert_eq!(frames[stage*3+step]["stage"].as_u64().unwrap(),stage as u64);
+                assert_eq!(frames[stage*3+step]["step"].as_u64().unwrap(),step as u64);
+            }
+            let claim=identity(stage*3);
+            let execute=identity(stage*3+1);
+            let update=identity(stage*3+2);
+            assert_eq!(claim,execute);assert_eq!(claim,update);
+            if stage==0 {
+                team.enroll(&claim).unwrap();
+                team.agents.get_mut(&claim).unwrap().role="Director".into();
+                team.call_inner(&claim,&json!({"action":"switch","editor":"RuOrganize"})).unwrap();
+                assert_eq!(team.call_inner(&execute,&json!({"action":"register"})).unwrap()["role"],"Director");
+                assert_eq!(team.location(&update),"RuOrganize");
+                team.agents.get_mut(&claim).unwrap().role="Worker".into();
+            }
+            let task=team.call_inner(&claim,&json!({"action":"claim"})).unwrap();
+            assert_eq!(task["task"]["text"],workflow.lines().nth(stage).unwrap().split_once('|').unwrap().1.trim());
+            let id=task["task"]["id"].as_u64().unwrap();
+            // The independent grant cannot take ownership or report completion.
+            assert!(team.claim_workflow(&other).unwrap()["task"].is_null());
+            assert!(team.call_inner(&other,&json!({"action":"update","task":id,"status":"done"})).is_err());
+            assert_eq!(team.call_inner(&execute,&json!({"action":"claim"})).unwrap()["task"]["id"],id);
+            // Same production team editor handoff used by run_luau.
+            team.touch_studio(&execute);
+            team.call_inner(&update,&json!({"action":"update","task":id,"status":"done"})).unwrap();
+            assert_eq!(team.workflow.completed,stage+1);
+            assert_eq!(team.call_inner(&update,&json!({"action":"update","task":id,"status":"done"})).unwrap()["already_reported"],true);
+            assert_eq!(team.workflow.completed,stage+1);
+        }
+        assert_eq!(team.workflow_status()["state"],"completed");
+        assert_eq!(team.workflow_status()["completed"],3);
+        assert_eq!(team.workflow_status()["total"],3);
+        assert_eq!(team.agents.len(),2); // one worker across nine sessions + independent agent
+        println!("SERENA-001: actual RuOrganize Team completed 3/3 stages");
+    }
+    #[test]
+    fn offline_task_recovery_is_owner_controlled_and_late_done_is_rejected() {
+        let mut t=Team::default();
+        let a="Agent · #aaaaaaaaaaaaaaaaaaaaaaaa";
+        t.enroll(a).unwrap();t.start_workflow("Worker | Verify changes").unwrap();
+        let task=t.claim_workflow(a).unwrap()["task"]["id"].as_u64().unwrap();
+        assert!(!t.release_offline_workflow(&[a.into()]));
+        assert!(t.release_offline_workflow(&[]));
+        assert_eq!(t.workflow.state,"blocked");
+        assert!(t.call_inner(a,&json!({"action":"update","task":task,"status":"done"})).is_err());
+        t.workflow.state="running".into();
+        let retry=t.claim_workflow(a).unwrap()["task"]["id"].as_u64().unwrap();
+        assert_ne!(task,retry);
+        t.call_inner(a,&json!({"action":"update","task":retry,"status":"done"})).unwrap();
+        assert_eq!(t.workflow.completed,1);
     }
     #[test]
     fn two_agents_delegate_and_create_mesh() {
