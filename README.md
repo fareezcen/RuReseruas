@@ -107,6 +107,9 @@ The first public Serena beta is here. A new chapter of RuReseruas begins: an ind
 
 These are roadmap targets, not confirmed Beta 2 features. The planned launch window is subject to successful implementation, build verification and testing.
 
+> [!NOTE]
+> **Beta 2 development checkpoint:** Experimental rendering, independent offscreen vision, durable RuOrganize workspace, Serena Brain, RuMeshier and desktop changes are being integrated on [`serena-beta2-dev`](https://github.com/fareezcen/RuReseruas/tree/serena-beta2-dev). The relay test passed, but the previous build was blocked by a Rust regression-harness compilation error; a fix has been committed for revalidation. [Development scope and remaining acceptance tests](https://github.com/fareezcen/RuReseruas/blob/serena-beta2-dev/docs/SERENA-BETA2-DEV.md) · [Development CI](https://github.com/fareezcen/RuReseruas/actions/workflows/serena-beta2-dev.yml). Beta 1.1 remains the recommended available Serena beta until a verified new release is published.
+
 ### A note from the developer
 
 > **"I miss you Serena."**
