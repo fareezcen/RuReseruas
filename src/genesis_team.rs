@@ -111,13 +111,13 @@ impl Team {
                 ToolResult::json(&json!({"notes":self.notes.iter().filter(|(k,v)|q.is_empty()||k.to_lowercase().contains(&q)||v.to_lowercase().contains(&q)).map(|(k,v)|json!({"key":k,"text":v})).collect::<Vec<_>>()}))
             },
             "remember" if write=>{
-                let k=match field(a,"key"){Ok(k) if k.len()<=100=>k,_=>return ToolResult::error("Key must be 1–100 bytes")};
+                let k=match field(a,"key"){Ok(k) if k.len()<=100=>k,_=>return ToolResult::error("Key must be 1–100 bytes".to_string())};
                 let v=match field(a,"text"){Ok(v)=>v,Err(e)=>return ToolResult::error(e)};
-                if self.notes.len()>=64 && !self.notes.contains_key(k){return ToolResult::error("Project memory full; owner may remove old notes");}
+                if self.notes.len()>=64 && !self.notes.contains_key(k){return ToolResult::error("Project memory full; owner may remove old notes".to_string());}
                 self.notes.insert(k.into(),v.into());
                 ToolResult::json(&json!({"saved":k}))
             },
-            _=>ToolResult::error("Unsupported memory action or permission"),
+            _=>ToolResult::error("Unsupported memory action or permission".to_string()),
         }
     }
     pub(crate) fn brain_ui(&mut self,ui:&mut egui::Ui){
