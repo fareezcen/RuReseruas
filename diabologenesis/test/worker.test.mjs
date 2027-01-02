@@ -100,7 +100,12 @@ test("SSE forwards real result; pending call is bounded and reports disconnect w
   assert.match(await stream.text(),/actual device response/);
   ws.auto=false;
   const awaitResult=rpc(h,{id:3,method:"tools/call",params:{name:"edit"}},ownerToken,session);
-  await new Promise(resolve=>setTimeout(resolve,5));
+  // Authentication includes async hashing; do not assume it completes in 5ms
+  // on a loaded CI runner. Wait for dispatch, with a bounded deadline.
+  const deadline=Date.now()+5000;
+  while(h.relay.pending.size===0&&Date.now()<deadline) {
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
   assert.equal(h.relay.pending.size,1);
   ws.close();h.relay.webSocketClose(ws);
   assert.match((await (await awaitResult).json()).error.message,/outcome may be unknown/);

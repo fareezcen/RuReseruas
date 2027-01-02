@@ -17,9 +17,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// GitHub's latest release: never a draft or a pre-release, so a stable
 /// build is only ever offered stable releases.
 const FEED: &str = "https://api.github.com/repos/rustudio-org/rustudio/releases/latest";
-/// Android early-release beta manifest hosted on web.rustudio.org.
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-const ANDROID_FEED: &str = "https://web.rustudio.org/android/latest.json";
 const SNOOZE: Duration = Duration::from_secs(12 * 3600);
 
 #[derive(Clone)]
@@ -621,7 +618,11 @@ fn check() -> Result<Option<Release>, String> {
 
 #[cfg(target_os = "android")]
 fn check_android() -> Result<Option<Release>, String> {
-    let url = std::env::var("RUSTUDIO_UPDATE_URL").unwrap_or_else(|_| ANDROID_FEED.into());
+    // Serena is a side-by-side package and must not install the Classic/upstream APK.
+    // Until its own signed release feed is configured, updates are manual.
+    let Ok(url) = std::env::var("RUSTUDIO_UPDATE_URL") else {
+        return Ok(None);
+    };
     let feed: serde_json::Value = serde_json::from_slice(&get(&url)?).map_err(|e| format!("{url}: {e}"))?;
     let remote_ver_str = feed["version"].as_str().ok_or("manifest missing version")?;
     let remote_code = feed["version_code"].as_u64().unwrap_or(0);

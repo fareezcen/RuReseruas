@@ -41,9 +41,9 @@ The deployment command provides the actual HTTPS Worker origin; do not guess the
 
 ## Connect Serena
 
-1. Build and install the Serena development branch **when a separate application package is available**. This initial source branch is not a distributable Serena APK yet.
-2. Open MCP Settings → Transport → **DiaboloGenesis Worker**.
-3. Enter the deployed HTTPS **origin only** (no path). Apply it, then turn on MCP Server.
+1. Build the Serena-only Android preview (`id.rureseruas.serena`) from the Serena development branch. It has an independent launcher identity and data directory; Classic remains installable separately. APK availability depends on successful CI verification.
+2. Open MCP Settings → Transport → **DiaboloGenesis Worker**. The official production origin, `https://diabologenesis.egaaajekiiz.workers.dev`, is preconfigured for new Android settings. Choose **Use official worker** to restore it after opting out or using another worker.
+3. Turn on MCP Server explicitly. Use **Local only** to disconnect from the cloud; the local-only selection persists. The optional custom Worker field accepts HTTPS origins only.
 4. The Android editor opens `wss://<worker-origin-host>/__mcp_ws/<device-session-id>`, sends separate device and AI credentials over TLS, then waits for registration. The MCP panel exposes `https://<worker-origin-host>/__mcp/<device-session-id>`.
 5. Use that MCP URL in an authorized compatible client. Public OAuth clients can dynamically register and request approval; bearer-capable clients use **Copy Token**. Never share the private enrollment credential.
 6. Two active clients initialize separately and receive different MCP session IDs, even if their names match. Existing Genesis agent tools can use those identities. The Worker does not itself run models or initiate agent work.
@@ -54,7 +54,9 @@ Changing worker origins rotates the device identity and client credentials. Bear
 
 - Eight tests: seven protocol/state tests and one real Cloudflare workerd/Miniflare test. The latter exercises WebSocket upgrades, two isolated Durable Objects, MCP initialization and SSE/live-response forwarding against simulated native editors.
 - Wrangler deployment dry run verifies bundling and the Durable Object binding.
-- Native Android source integration is present, but Android compilation, physical-device approval, ChatGPT connector compatibility, cloud deployment, scale and throughput benchmarks are **not verified** yet.
+- Production Worker deployed with `GET /health` verified: [health endpoint](https://diabologenesis.egaaajekiiz.workers.dev/health). The Serena branch is linked to Cloudflare Builds. Initial deployment was verified against commit `6f1e818`.
+- The npm audit reported three high-severity entries caused by transitive `ws`; the override and lockfile resolve `ws@8.23.4`. CI now gates build/deployment verification on `npm audit --audit-level=high`.
+- Android source integration is present with the official Worker and separate package. APK compilation/artifact status is tracked by the Serena preview workflow; physical-device approval, ChatGPT connector compatibility, public-scale and throughput benchmarks are **not verified** yet.
 - Preview supports native bearer clients and OAuth DCR public clients (not confidential clients or client metadata documents). GET SSE subscriptions, resumable event logs, true tool cancellation, event notifications and cross-project scheduling are not implemented.
 - The open enrollment endpoint is for a small preview. Configure Cloudflare edge rate limits and abuse controls, tenant quotas, token lifecycle/audit and retention controls before making it a public service. The per-device limits are not an account-wide abuse protection system.
-- This is the transport foundation; full Serena tool parity, desktop UI, independent package/signing, Anhilator scheduling and automated release gates remain in the roadmap.
+- This is the transport foundation; full Serena tool parity, desktop UI, production signing, Anhilator scheduling and physical-device release gates remain in the roadmap.

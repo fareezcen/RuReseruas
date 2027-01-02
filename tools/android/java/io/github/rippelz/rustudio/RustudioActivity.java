@@ -100,7 +100,7 @@ public class RustudioActivity extends NativeActivity {
     private static final int EXPORT_WRITTEN = 0;
     private static final int EXPORT_FAILED = 2;
     private static final int EXPORT_NOTHING_STAGED = 3;
-    private static final String ACTION_INSTALL_STATUS = "id.rureseruas.studio.ACTION_INSTALL_STATUS";
+    private static final String ACTION_INSTALL_STATUS = "id.rureseruas.serena.ACTION_INSTALL_STATUS";
 
     private final AtomicBoolean lowMemoryFlag = new AtomicBoolean(false);
     private final AtomicBoolean inputBlurred = new AtomicBoolean(false);

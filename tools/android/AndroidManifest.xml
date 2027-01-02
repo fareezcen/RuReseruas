@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="id.rureseruas.studio"
+    package="id.rureseruas.serena"
     android:versionCode="@VERSION_CODE@"
     android:versionName="@VERSION_NAME@">
 
@@ -25,7 +25,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
-        android:label="RuReseruas"
+        android:label="RuReseruas Serena"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:hasCode="true"
@@ -39,7 +39,7 @@
 
         <activity
             android:name="io.github.rippelz.rustudio.RustudioActivity"
-            android:label="RuReseruas"
+            android:label="RuReseruas Serena"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="fullUser"
@@ -81,7 +81,7 @@
 
         <provider
             android:name="io.github.rippelz.rustudio.RustudioDocumentsProvider"
-            android:authorities="id.rureseruas.studio.documents"
+            android:authorities="id.rureseruas.serena.documents"
             android:exported="true"
             android:grantUriPermissions="true"
             android:permission="android.permission.MANAGE_DOCUMENTS">

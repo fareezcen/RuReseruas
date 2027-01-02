@@ -56,7 +56,7 @@ Serena is a major planned rework, not a replacement for Classic. The release tar
 
 [Read the complete v0.8 roadmap, planned patch notes and launch gates →](docs/SERENA-ROADMAP.md)
 
-**Development branch:** [Serena / DiaboloGenesis Worker](https://github.com/fareezcen/RuReseruas/tree/serena-diabologenesis/diabologenesis) — independent Cloudflare Worker source, native transport configuration, and preview test suite. Cloud deployment and Android release are still pending.
+**Development branch:** [Serena / DiaboloGenesis Worker](https://github.com/fareezcen/RuReseruas/tree/serena-diabologenesis/diabologenesis) — independent Cloudflare Worker source, native transport configuration, and preview test suite. The [production Worker is online](https://diabologenesis.egaaajekiiz.workers.dev/health). Serena Android defaults to this Worker, uses a separate package ID, and has a preview-only CI build. Public Android release and physical-device testing are still pending.
 
 ## MCP RuStudio vs DiaboloGenesis
 
@@ -69,7 +69,7 @@ Serena is a major planned rework, not a replacement for Classic. The release tar
 
 </div>
 
-DiaboloGenesis is Serena's **planned independent MCP infrastructure**, while Classic retains the existing inherited RuStudio MCP path. It will implement standard MCP and preserve compatible editor tools rather than replacing the protocol.
+DiaboloGenesis is Serena's **independent MCP preview infrastructure**, while Classic retains the existing inherited RuStudio MCP path. It will implement standard MCP and preserve compatible editor tools rather than replacing the protocol.
 
 | Capability | RuStudio MCP — inherited baseline in Classic | DiaboloGenesis — planned for Serena |
 | :--- | :--- | :--- |
@@ -83,7 +83,7 @@ DiaboloGenesis is Serena's **planned independent MCP infrastructure**, while Cla
 | Permissions | Existing connection, tool groups and write confirmations | Scoped module/operation permissions, audit trails and stop controls |
 | Autonomy | External client drives tool calls; 777 preview has polling workflow | Persistent plan/execute/verify loop driven by compatible active AI clients or runtime |
 
-This comparison describes the inherited implementation in this repository and Serena's design targets, not an exhaustive upstream RuStudio feature comparison or a claim of measured superiority. Independent relay deployment, client compatibility and performance still need verification. MCP is not itself an AI model.
+This comparison describes the inherited implementation in this repository and Serena's design targets, not an exhaustive upstream RuStudio feature comparison or a claim of measured superiority. Independent relay deployment is live; physical Android tests, external client compatibility and performance still need verification. MCP is not itself an AI model.
 
 ---
 

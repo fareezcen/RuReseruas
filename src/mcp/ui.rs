@@ -858,33 +858,35 @@ impl Editor {
             ui.ctx().data_mut(|d| d.insert_temp(draft_id, draft.clone()));
             let valid = super::settings::diabologenesis_origin(&draft);
             ui.horizontal_wrapped(|ui| {
+                // A custom origin is an explicit change of trust boundary.
                 if ui.add_enabled(valid.is_some(), egui::Button::new("Apply worker")).clicked() {
-                    // Different origin is a different trust boundary. Rotate credentials.
-                    let origin = valid.clone().unwrap_or_default();
-                    if origin != self.mcp.settings.diabologenesis_origin {
-                        self.mcp.settings.diabologenesis_origin = origin;
-                        self.mcp.settings.session_id = super::settings::new_session_id();
-                        self.mcp.settings.token = super::settings::new_token();
-                        self.mcp.settings.diabologenesis_device_token = super::settings::new_token();
-                        self.mcp.settings.require_token = true;
+                    if let Some(origin) = valid.as_deref() {
+                        if self.mcp.settings.switch_diabologenesis_worker(origin) {
+                            self.mcp.retry();
+                            changed = true;
+                        }
+                    }
+                }
+                if ui.button("Use official worker").clicked() {
+                    let official = super::settings::DIABOLOGENESIS_PRODUCTION_ORIGIN;
+                    if self.mcp.settings.switch_diabologenesis_worker(official) {
                         self.mcp.retry();
                         changed = true;
                     }
+                    ui.ctx().data_mut(|d| d.insert_temp(draft_id, official.to_owned()));
                 }
                 if ui.button("Local only").clicked() {
-                    self.mcp.settings.diabologenesis_origin.clear();
-                    self.mcp.settings.session_id = super::settings::new_session_id();
-                    self.mcp.settings.token = super::settings::new_token();
-                    self.mcp.settings.diabologenesis_device_token = super::settings::new_token();
-                    self.mcp.retry();
-                    changed = true;
+                    if self.mcp.settings.switch_diabologenesis_worker("") {
+                        self.mcp.retry();
+                        changed = true;
+                    }
                     ui.ctx().data_mut(|d| d.insert_temp(draft_id, String::new()));
                 }
             });
             if !draft.trim().is_empty() && valid.is_none() {
                 ui.label(RichText::new("Enter an HTTPS origin without a path.").color(theme::warn()));
             }
-            ui.label(RichText::new("Only connect to a worker you own or trust. Local works without a cloud worker.").size(11.5).color(theme::text_dim()));
+            ui.label(RichText::new("The official Serena Worker is preconfigured. Enable MCP Server to connect. Local only stays offline; switching workers rotates credentials.").size(11.5).color(theme::text_dim()));
         });
 
         #[cfg(any(target_arch = "wasm32", target_os = "ios", target_os = "android"))]
@@ -911,7 +913,7 @@ impl Editor {
             });
             let relay_state = self.mcp.web.as_ref().map(|w| w.state());
             if cfg!(target_os = "android") && self.mcp.settings.diabologenesis_origin.is_empty() {
-                info_banner(ui, "Local only. Configure your DiaboloGenesis Worker above for remote AI.");
+                info_banner(ui, "Local only. Choose Use official worker to reconnect to DiaboloGenesis.");
             } else if let Some(msg) = relay_unready_warning(self.mcp.settings.enabled, relay_state.as_ref()) {
                 ui.add_space(8.0);
                 warning_banner(ui, &msg);

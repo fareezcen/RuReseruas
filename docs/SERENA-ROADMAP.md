@@ -21,9 +21,9 @@
 
 ## Development checkpoint — DiaboloGenesis Worker
 
-Independent Worker v0.1.0 source is staged on the Serena development branch; see [worker implementation and deployment](../diabologenesis/README.md). Local protocol and real workerd tests pass. Device enrollment credentials are separate from AI client bearer/OAuth credentials; session identity, bounded requests, reconnect and native approval frames are implemented. Android source allows an owner-configured HTTPS Worker origin and local-only mode without falling back to the Classic public relay.
+Independent Worker v0.1.0 is deployed on the [production Worker](https://diabologenesis.egaaajekiiz.workers.dev/health) from the Serena development branch; see [worker implementation and deployment](../diabologenesis/README.md). Local protocol and real workerd tests pass. Device enrollment credentials are separate from AI client bearer/OAuth credentials; session identity, bounded requests, reconnect and native approval frames are implemented. Android source defaults to the verified official Worker, allows an owner-configured HTTPS origin and persistent local-only mode without falling back to the Classic public relay. Preview builds use a separate package `id.rureseruas.serena`, supplied Serena artwork, and an audit gate. The three high-severity npm warnings were traced to `ws` and resolved by pinning the fixed 8.23.4 release.
 
-These are **preview implementation results**, not a production service: deployment, physical Android and actual external-client tests, full compatibility/permission audit, account-wide rate limits, package separation and APK verification remain release gates. Do not mark the full Core + Relay milestone complete yet.
+These are **preview implementation results** with a live Worker, not a public-scale service: physical Android and actual external-client tests, full compatibility/permission audit, account-wide rate limits, side-by-side installation and APK verification remain release gates. Do not mark the full Core + Relay milestone complete yet.
 
 ## Planned patch notes
 

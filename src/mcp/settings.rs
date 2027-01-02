@@ -11,6 +11,16 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_PORT: u16 = 44755;
+/// Verified production Worker for the Serena Android edition.
+pub const DIABOLOGENESIS_PRODUCTION_ORIGIN: &str = "https://diabologenesis.egaaajekiiz.workers.dev";
+
+fn default_diabologenesis_origin() -> String {
+    if cfg!(target_os = "android") {
+        DIABOLOGENESIS_PRODUCTION_ORIGIN.to_owned()
+    } else {
+        String::new()
+    }
+}
 /// Ports tried after the configured one when it is taken (another rustudio
 /// window listens there).
 pub const PORT_TRIES: u16 = 20;
@@ -152,7 +162,7 @@ impl Default for McpSettings {
             enabled: false,
             port: DEFAULT_PORT,
             session_id: String::new(),
-            diabologenesis_origin: option_env!("DIABOLOGENESIS_ORIGIN").unwrap_or("").to_string(),
+            diabologenesis_origin: default_diabologenesis_origin(),
             diabologenesis_device_token: String::new(),
             require_token: true,
             token: String::new(),
@@ -202,6 +212,28 @@ pub fn diabologenesis_endpoint(raw: &str, session: &str) -> Option<String> {
 }
 
 impl McpSettings {
+    /// Switching trust boundaries always replaces both secrets and the session.
+    /// Empty means explicitly local-only; it is persisted, not re-defaulted.
+    #[cfg(any(target_os = "android", test))]
+    pub fn switch_diabologenesis_worker(&mut self, raw: &str) -> bool {
+        let origin = if raw.trim().is_empty() {
+            String::new()
+        } else if let Some(origin) = diabologenesis_origin(raw) {
+            origin
+        } else {
+            return false;
+        };
+        if self.diabologenesis_origin == origin {
+            return false;
+        }
+        self.diabologenesis_origin = origin;
+        self.session_id = new_session_id();
+        self.token = new_token();
+        self.diabologenesis_device_token = new_token();
+        self.require_token = true;
+        true
+    }
+
     /// The saved settings (defaults when there are none), with a token (and
     /// web session id) made if there wasn't one.
     pub fn load(file: Option<&std::path::Path>) -> McpSettings {
@@ -265,7 +297,7 @@ impl McpSettings {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn identity_unsaved(&self, file: &std::path::Path) -> bool {
         match std::fs::read_to_string(file) {
-            Ok(t) => serde_json::from_str::<McpSettings>(&t).is_ok_and(|kept| kept.token != self.token || kept.session_id != self.session_id || kept.diabologenesis_device_token != self.diabologenesis_device_token),
+            Ok(t) => serde_json::from_str::<McpSettings>(&t).is_ok_and(|kept| kept.token != self.token || kept.session_id != self.session_id || kept.diabologenesis_device_token != self.diabologenesis_device_token || kept.diabologenesis_origin != self.diabologenesis_origin),
             Err(e) => e.kind() == std::io::ErrorKind::NotFound,
         }
     }
@@ -384,6 +416,33 @@ mod tests {
             assert!(diabologenesis_origin(invalid).is_none(), "{invalid}");
         }
         assert!(diabologenesis_endpoint("https://example.com", "../secret").is_none());
+    }
+
+    #[test]
+    fn official_worker_and_local_only_are_distinct_trust_boundaries() {
+        let mut s = McpSettings::load(None);
+        // Force local-only before exercising the official route, regardless of platform defaults.
+        s.switch_diabologenesis_worker("");
+        let old_token = s.token.clone();
+        let old_session = s.session_id.clone();
+        assert!(s.switch_diabologenesis_worker(DIABOLOGENESIS_PRODUCTION_ORIGIN));
+        assert!(s.require_token);
+        assert_ne!(s.token, old_token);
+        assert_ne!(s.session_id, old_session);
+        assert_ne!(s.token, s.diabologenesis_device_token);
+        let remote = s.clone();
+        assert!(!s.switch_diabologenesis_worker("http://untrusted.example"));
+        assert!(!s.switch_diabologenesis_worker(DIABOLOGENESIS_PRODUCTION_ORIGIN));
+        assert_eq!(s, remote);
+        assert!(diabologenesis_endpoint(&s.diabologenesis_origin, &s.session_id)
+            .unwrap().starts_with(DIABOLOGENESIS_PRODUCTION_ORIGIN));
+        assert!(s.switch_diabologenesis_worker(""));
+        assert_ne!(s.token, remote.token);
+        assert_ne!(s.diabologenesis_device_token, remote.diabologenesis_device_token);
+        assert!(diabologenesis_endpoint(&s.diabologenesis_origin, &s.session_id).is_none());
+        let serialized = serde_json::to_string(&s).unwrap();
+        let restored: McpSettings = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(restored, s);
     }
 
     #[test]

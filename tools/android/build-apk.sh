@@ -185,20 +185,10 @@ sed \
     -e "s/@VERSION_NAME@/$VERSION/g" \
     "$ROOT/tools/android/AndroidManifest.xml" > "$STAGE/AndroidManifest.xml"
 
-# 3. Stage launcher icons from existing assets/icons/.
-mkdir -p \
-    "$STAGE/res/mipmap-mdpi" \
-    "$STAGE/res/mipmap-hdpi" \
-    "$STAGE/res/mipmap-xhdpi" \
-    "$STAGE/res/mipmap-xxhdpi" \
-    "$STAGE/res/mipmap-xxxhdpi"
-mkdir -p "$STAGE/res/xml"
+# 3. Stage the user-supplied Serena icon without modifying Classic artwork.
+mkdir -p "$STAGE/res/mipmap-nodpi" "$STAGE/res/xml"
 cp "$ROOT/tools/android/data_extraction_rules.xml" "$STAGE/res/xml/"
-cp "$ROOT/assets/icons/rustudio-48.png"  "$STAGE/res/mipmap-mdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-64.png"  "$STAGE/res/mipmap-hdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-128.png" "$STAGE/res/mipmap-xhdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-128.png" "$STAGE/res/mipmap-xxhdpi/ic_launcher.png"
-cp "$ROOT/assets/icons/rustudio-256.png" "$STAGE/res/mipmap-xxxhdpi/ic_launcher.png"
+cp "$ROOT/assets/branding/rureseruas-serena.webp" "$STAGE/res/mipmap-nodpi/ic_launcher.webp"
 
 # 4. Stage bundled runtime resources (extracted on launch by RustudioActivity).
 cp "$ROOT/api-dump.json" "$STAGE/assets/resources/api-dump.json"
