@@ -40,6 +40,10 @@ Classic remains available as the original low-resource-oriented RuReseruas produ
 
 **RuReseruas Serena v0.8.0-beta.1 — powered by DiaboloGenesis.**
 
+**Why the early launch?**
+
+*"we got a better server to make"* 😂
+
 </div>
 
 Serena is a major rework, not a replacement for Classic. Beta 1 targets tonight's launch window, subject to successful APK compilation and verification. [Track the Beta build (ARM32, ARM64, Universal)](https://github.com/fareezcen/RuReseruas/actions/runs/53287021006). Physical-device testing remains pending.
