@@ -14,6 +14,14 @@
 
 </div>
 
+> [!WARNING]
+> **Serena Beta 1 — Known issue (SERENA-001) · HIGH · Confirmed 2 January 2027**
+>
+> A single ChatGPT/OpenAI MCP client may appear as multiple agents in RuOrganize and the 3D viewport after MCP reinitialization. This can prevent autonomous tasks from being marked complete (`Task not assigned to this agent`). Basic MCP tool execution remains available. Avoid relying on unattended multi-stage workflows until a fix has been verified.
+>
+> **Reported by `@rachelomanez_446` (Discord). Thank you for helping improve Serena!**
+> [Read the incident announcement, screenshots, investigation and recovery guidance →](docs/serena-incidents/SERENA-001.md)
+
 <table>
 <tr>
 <td align="center" width="50%"><img src="assets/icons/rustudio-256.png" alt="Original RuReseruas icon" width="140"/><br/><strong>RuReseruas Classic</strong><br/>Built for the potato.<br/><a href="#download">Download Classic</a></td>
