@@ -98,6 +98,7 @@ The first public Serena beta is here. A new chapter of RuReseruas begins: an ind
 **A sneak peek at the next development targets:**
 
 - **Diabolo Vision 2.0** — visible AI eyes, viewing direction and improved individual camera feedback.
+- **True Headless Vision** — independent agent cameras with fresh on-demand offscreen 3D rendering in RuStudio and RuMeshier, even while another Android app is foregrounded. Target OpenGL ES and Vulkan with physical-device tests proving distinct agent POVs and updated scene images, not the owner's screenshot. Subject to Android lifecycle limits and compatible MCP image clients. [Acceptance gates](docs/SERENA-ROADMAP.md#04a--new-true-headless-vision--beta-2-target).
 - **Serena Desktop 2.0** — further desktop polish, window controls and adjustable UI scaling.
 - **RuMeshier & RuOrganize** — closer visual/headless modeling and coordinated multi-agent work.
 - **Diablo Mode** — work toward a higher-throughput execution profile, with responsible resource and thermal limits.
