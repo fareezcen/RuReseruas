@@ -1,46 +1,91 @@
 <div align="center">
 
-<img src="assets/icons/rustudio-256.png" alt="RuGENESIS Android app icon" width="144" />
+# RuReseruas
+### Android-first AI game development
 
-# RuGENESIS
+**Two editions. Two philosophies. One ecosystem.**
 
-### The Android-first, AI-native game development workspace
-
-**HP KENTANG JUGA BISA GORENG GORENG BIKIN GAME ROBLOX.**
-
-[![Android](https://img.shields.io/badge/Android-9%2B-141414?style=flat-square&logo=android&logoColor=white)](https://github.com/fareezcen/RuReseruas/releases)
-[![ARM](https://img.shields.io/badge/ARM-32bit%20%7C%2064bit-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases)
-[![Latest preview](https://img.shields.io/badge/Available-v0.6.0%20Ascension-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension)
-[![Next](https://img.shields.io/badge/In%20development-777%20Genesis-30B5A5?style=flat-square)](https://github.com/fareezcen/RuReseruas/pull/1)
-[![Upcoming](https://img.shields.io/badge/Coming%20soon-v0.8%20Serena%20RuReseruas-E8A5B8?style=flat-square)](#coming-soon-v08--serena-rureseruas)
+[![Classic](https://img.shields.io/badge/Classic-v0.6.0%20Ascension-141414?style=flat-square)](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension)
+[![Serena](https://img.shields.io/badge/Serena-v0.8%20Anhilator-FF238E?style=flat-square)](#rureseruas-serena--v08)
+[![Launch target](https://img.shields.io/badge/Target%20launch-04%20Jan%202027-F02D80?style=flat-square)](docs/SERENA-ROADMAP.md)
 [![License](https://img.shields.io/badge/License-GPL--3.0--only-141414?style=flat-square)](LICENSE)
 
-[Download](#download) · [Choose a version](#choose-your-version) · [Features](#what-makes-rugenesis-different) · [777 — Genesis](#777--genesis) · [Serena v0.8](#coming-soon-v08--serena-rureseruas) · [MCP guide](#connect-an-ai) · [Credits](#credits--license)
+[Classic downloads](#download) · [Choose a version](#choose-your-version) · [Serena](#rureseruas-serena--v08) · [MCP comparison](#mcp-rustudio-vs-diabologenesis) · [Roadmap & patch notes](docs/SERENA-ROADMAP.md)
 
 </div>
 
+<table>
+<tr>
+<td align="center" width="50%"><img src="assets/icons/rustudio-256.png" alt="Original RuReseruas icon" width="140"/><br/><strong>RuReseruas Classic</strong><br/>Built for the potato.<br/><a href="#download">Download Classic</a></td>
+<td align="center" width="50%"><img src="assets/branding/rureseruas-serena.webp" alt="RuReseruas Serena app icon: neon pink eye" width="140"/><br/><strong>RuReseruas Serena</strong><br/>Anhilator Edition · Built for execution.<br/><a href="docs/SERENA-ROADMAP.md">Upcoming v0.8</a></td>
+</tr>
+</table>
+
+Classic remains available as the original low-resource-oriented RuReseruas product line. **Serena is a separately branded edition** with a new priority: high-throughput AI development and autonomous workflows rather than optimizing primarily for low-end phones. Existing releases and downloads remain available. Separate Android package IDs, signing and side-by-side installation are implementation decisions to validate before release.
+
 ---
 
-## Coming soon: v0.8 — Serena RuReseruas
+## RuReseruas Serena — v0.8
 
 <div align="center">
+<img src="assets/branding/rureseruas-serena.webp" alt="Official Serena edition artwork" width="210"/>
 
-### 🌸 SERENA RURESERUAS
-**v0.8 · THE REWORK · COMING SOON**
+### ANHILATOR EDITION
 
-*Beyond Genesis. A new chapter begins.*
+**Built for execution. Engineered for autonomy.**
+
+**Coming soon — target launch Monday, 4 January 2027 (WIB).**
 
 </div>
 
-RuReseruas v0.8 is officially announced under the codename **Serena RuReseruas**. This upcoming milestone is planned as a major rework of the Android-first AI-native workspace, building on the foundations of RuGENESIS and the 777 — Genesis initiative.
+Serena is a major planned rework, not a replacement for Classic. The release target is conditional on build, integration and physical-device testing; an APK is not yet available.
 
-The rework will focus on refining the user experience, developer workflows, AI collaboration, stability and performance for low-end Android devices.
+| Planned area | Direction |
+| :--- | :--- |
+| Anhilator Architecture | High-throughput scheduling, parallel safe work, headless processing and task recovery |
+| DiaboloGenesis MCP | Independent server, relay, capability discovery and cross-editor routing |
+| Diablo Mode | Highest application performance profile within Android's resource and thermal limits |
+| Diabolo Vision 2.0 | Floating AI heads with visible eyes, direction, individual POV and field of view |
+| RuOrganize 2.0 | Director/Worker coordination, persistent tasks, autonomous QA and conflict prevention |
+| Serena Brain | Persistent shared project knowledge and error/solution history |
+| RuMeshier 2.0 | Visual and full headless modeling, expanded geometry tools and asset transfer |
+| RuStudio rework | Tool parity audit, independent cameras, automated tests, recovery and undo |
+| Serena Interface | Sakura ASCII boot, R-to-S transformation and a distinct visual identity |
+| Stability and optimization | ARM32/ARM64 validation, diagnostics and bounded resource management |
+| Serena Desktop 2.0 | Modern desktop shell, movable/resizable windows, snap layouts and independent UI scaling |
 
-**Launch status:** Upcoming — the release date and final feature list will be announced when ready. v0.8 is not yet available to download.
+[Read the complete v0.8 roadmap, planned patch notes and launch gates →](docs/SERENA-ROADMAP.md)
+
+## MCP RuStudio vs DiaboloGenesis
+
+<div align="center">
+<img src="assets/branding/diabologenesis.webp" alt="Official DiaboloGenesis MCP artwork: red and black emblem" width="180"/>
+
+### DIABOLOGENESIS MCP
+
+*One protocol. Multiple minds.*
+
+</div>
+
+DiaboloGenesis is Serena's **planned independent MCP infrastructure**, while Classic retains the existing inherited RuStudio MCP path. It will implement standard MCP and preserve compatible editor tools rather than replacing the protocol.
+
+| Capability | RuStudio MCP — inherited baseline in Classic | DiaboloGenesis — planned for Serena |
+| :--- | :--- | :--- |
+| Protocol | MCP | MCP with compatibility layer |
+| Transport | Existing editor server / upstream relay configuration | Independent native server and authenticated HTTPS relay; local option |
+| Scope | Editor and supported Studio tools | RuStudio, RuMeshier, RuOrganize, Serena Brain, desktop and performance APIs |
+| Visual feedback | Editor screenshot / camera tools, subject to Android surface limits | Per-agent visible POV, direction, on-demand screenshots and offscreen target |
+| Collaboration | Supported editor / Team Create features; Genesis preview adds experimental agent coordination | Session-scoped roles, durable tasks, safe parallel changes and coordination |
+| Headless modeling | Genesis preview includes bounded CPU mesh and wireframe snapshot tools | Expanded full headless RuMeshier workflow, mixed visual/headless operation |
+| Diagnostics | Existing MCP activity, tool groups and error messages | Capability scanner, MCP Doctor and structured error/recovery tools |
+| Permissions | Existing connection, tool groups and write confirmations | Scoped module/operation permissions, audit trails and stop controls |
+| Autonomy | External client drives tool calls; 777 preview has polling workflow | Persistent plan/execute/verify loop driven by compatible active AI clients or runtime |
+
+This comparison describes the inherited implementation in this repository and Serena's design targets, not an exhaustive upstream RuStudio feature comparison or a claim of measured superiority. Independent relay deployment, client compatibility and performance still need verification. MCP is not itself an AI model.
 
 ---
 
-## What is RuGENESIS?
+## RuReseruas Classic — RuGENESIS
 
 RuGENESIS is the desktop-like workspace inside **RuReseruas**, an independent, performance-first Android fork of [rustudio](https://github.com/rustudio-org/rustudio). It combines a Roblox place editor, an AI-first workflow, device performance controls and a lightweight desktop shell.
 
@@ -76,7 +121,7 @@ It is built for developers who want to create games on a phone — including old
 | [0.5.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.5.0-overmind) | Overmind Awakening | The original RuGENESIS desktop, RuWeb and local music | **Recommended alternative** |
 | [0.6.0](https://github.com/fareezcen/RuReseruas/releases/tag/v0.6.0-ascension) | Ascension Awakening | Most feature-complete available release, improved notch and AI cameras | **Recommended** |
 | [0.7.0](https://github.com/fareezcen/RuReseruas/pull/1) | 777 — Genesis | Experimental multi-agent development and RuMeshier | **In development; not released** |
-| 0.8 | Serena RuReseruas | Major workspace rework | **Coming soon; not released** |
+| 0.8 (Serena) | Anhilator Edition | Independent high-throughput AI development | **Target 4 Jan 2027; not released** |
 
 If your phone struggles with decorative animations, try the Potato performance profile in v0.5/v0.6 before downgrading. Physical-device performance varies by GPU, RAM, drivers and project complexity.
 
@@ -139,7 +184,7 @@ Existing Android foreground-service support allows some CPU-only operations whil
 
 </div>
 
-The next milestone evolves RuGENESIS into a coordinated, multi-agent development workspace. The seven headline features are:
+The v0.7 experimental milestone evolves RuGENESIS into a coordinated, multi-agent development workspace. The seven headline features are:
 
 | # | Feature | Preview scope |
 | :-: | :--- | :--- |
